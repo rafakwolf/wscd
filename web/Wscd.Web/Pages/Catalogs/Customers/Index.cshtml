@@ -1,0 +1,11 @@
+@page
+@model Wscd.Web.Pages.Catalogs.Customers.IndexModel
+@{
+    ViewData["Title"] = "Clientes";
+}
+
+<div class="mb-4">
+    <a asp-page="/Reports/CustomerBirthdays/Index" class="inline-block rounded border px-4 py-2">Clientes aniversariantes</a>
+</div>
+
+<partial name="~/Pages/Catalogs/_CatalogList.cshtml" model="Model.ListView" />

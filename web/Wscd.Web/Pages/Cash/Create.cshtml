@@ -1,0 +1,23 @@
+@page "/caixa/novo"
+@using Wscd.Domain.Sales
+@model Wscd.Web.Pages.Cash.CreateModel
+@{ ViewData["Title"] = "Novo lançamento de caixa"; }
+
+<section class="rounded-lg bg-white p-6 shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-semibold">Novo lançamento de caixa</h1>
+        <a asp-page="./Index" class="rounded border px-4 py-2">Voltar ao Caixa</a>
+    </div>
+    <form method="post" class="mt-5 grid gap-4 sm:grid-cols-2">
+        <input asp-for="EntryId" type="hidden" />
+        <div asp-validation-summary="All" class="text-red-700 sm:col-span-2"></div>
+        <div><label asp-for="IsExpense" class="block text-sm">Tipo</label><select asp-for="IsExpense" class="mt-1 w-full rounded border px-3 py-2"><option value="false">Entrada</option><option value="true">Saída</option></select></div>
+        <div><label asp-for="Date" class="block text-sm">Data</label><input asp-for="Date" type="date" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Description" class="block text-sm">Descrição</label><input asp-for="Description" maxlength="160" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Document" class="block text-sm">Documento</label><input asp-for="Document" maxlength="80" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Payment.CashAccountId" class="block text-sm">Conta caixa</label><select asp-for="Payment.CashAccountId" required class="mt-1 w-full rounded border px-3 py-2"><option value="">Selecione</option>@foreach (var account in Model.CashAccounts) { <option value="@account.Id">@account.Name</option> }</select></div>
+        <div><label asp-for="Payment.Method" class="block text-sm">Meio</label><select asp-for="Payment.Method" class="mt-1 w-full rounded border px-3 py-2">@foreach (var method in Enum.GetValues<PaymentMethod>()) { <option value="@method">@PaymentLabels.For(method)</option> }</select></div>
+        <div><label asp-for="Payment.Amount" class="block text-sm">Valor</label><input asp-for="Payment.Amount" type="number" min="0.01" step="0.01" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div class="flex items-end"><button class="rounded bg-slate-900 px-4 py-2 text-white">Registrar lançamento</button></div>
+    </form>
+</section>

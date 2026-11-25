@@ -1,0 +1,69 @@
+@page "/usuarios/permissoes"
+@using Wscd.Services.Organizations
+@model Wscd.Web.Pages.Admin.Users.PermissionsModel
+@{ ViewData["Title"] = "Perfis de acesso"; }
+
+<div class="space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-semibold">Perfis de acesso</h1>
+        <a asp-page="./Index" class="rounded border px-4 py-2">Voltar aos usuários</a>
+    </div>
+    @if (TempData["StatusMessage"] is string status)
+    {
+        <p role="status" class="rounded bg-green-50 p-3 text-green-800">@status</p>
+    }
+    <div asp-validation-summary="All" class="text-red-700"></div>
+    <section class="rounded-lg bg-white p-6 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold">@(Model.ProfileId.HasValue ? "Editar perfil" : "Novo perfil")</h2>
+            <a asp-page="./Permissions" class="rounded border px-4 py-2">Novo perfil</a>
+        </div>
+        @if (Model.Data.Profiles.Count > 0)
+        {
+            <ul class="mt-3 flex flex-wrap gap-3">
+                @foreach (var profile in Model.Data.Profiles)
+                {
+                    <li><a asp-page="./Permissions" asp-route-profileId="@profile.Id" class="underline">@profile.Name</a></li>
+                }
+            </ul>
+        }
+        <form method="post" asp-page-handler="Save" class="mt-4">
+            <input asp-for="ProfileId" type="hidden" />
+            <label asp-for="ProfileName" class="block text-sm">Nome do perfil</label>
+            <input asp-for="ProfileName" maxlength="80" required class="mt-1 w-full max-w-lg rounded border px-3 py-2" />
+            <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                @foreach (var (area, label) in OperationPermissions.Areas)
+                {
+                    <fieldset class="rounded border p-3">
+                        <legend class="px-1 font-medium">@label</legend>
+                        @foreach (var (operation, action) in OperationPermissions.Actions)
+                        {
+                            var permission = OperationPermissions.Key(area, operation);
+                            <label class="flex items-center gap-2 py-1 text-sm"><input name="Permissions" type="checkbox" value="@permission" checked="@(Model.Permissions.Contains(permission) ? "checked" : null)" /> @action</label>
+                        }
+                    </fieldset>
+                }
+            </div>
+            <button class="mt-4 rounded bg-slate-900 px-4 py-2 text-white">Salvar perfil</button>
+        </form>
+    </section>
+    <section class="rounded-lg bg-white p-6 shadow-sm">
+        <h2 class="text-lg font-semibold">Perfis dos membros</h2>
+        <p class="mt-2 text-sm">Acesso padrão permite as operações comuns de um membro. As permissões de um perfil se aplicam assim que ele é atribuído.</p>
+        @foreach (var member in Model.Data.Members)
+        {
+            <form method="post" asp-page-handler="Assign" class="mt-3 flex flex-wrap items-center gap-3 border-t pt-3">
+                <input type="hidden" name="memberId" value="@member.Id" />
+                <label for="profile-@member.Id" class="text-sm">@member.Email</label>
+                <select id="profile-@member.Id" name="assignment" class="rounded border px-3 py-2">
+                    <option value="">Acesso padrão</option>
+                    @foreach (var profile in Model.Data.Profiles)
+                    {
+                        <option value="@profile.Id" selected="@(member.ProfileId == profile.Id ? "selected" : null)">@profile.Name</option>
+                    }
+                </select>
+                <button class="rounded border px-4 py-2">Atribuir perfil</button>
+            </form>
+        }
+    </section>
+</div>

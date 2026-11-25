@@ -1,0 +1,92 @@
+@using System.Globalization
+@using Wscd.Domain.Sales
+@model Wscd.Web.Pages.Purchases.EditModel
+
+<section class="rounded-lg bg-white p-6 shadow-sm">
+    <div asp-validation-summary="All" class="mt-3 text-sm text-red-700"></div>
+    <form id="purchase-header-form" method="post" asp-page="./Edit" asp-all-route-data="Model.ListFilters" asp-page-handler="Save" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div><label asp-for="Header.SupplierId" class="block text-sm">Fornecedor</label><select asp-for="Header.SupplierId" class="mt-1 w-full rounded border px-3 py-2" disabled="@(Model.Current?.IsCompleted == true ? "disabled" : null)" required><option value="">Selecione</option>@foreach (var supplier in Model.Suppliers) { <option value="@supplier.Id">@supplier.Name</option> }</select></div>
+        <div><label asp-for="Header.PurchaseDate" class="block text-sm">Data da compra</label><input asp-for="Header.PurchaseDate" type="date" class="mt-1 w-full rounded border px-3 py-2" readonly="@(Model.Current?.IsCompleted == true ? "readonly" : null)" required /></div>
+        <div><label asp-for="Header.DueDate" class="block text-sm">Primeiro vencimento (a prazo)</label><input asp-for="Header.DueDate" type="date" class="mt-1 w-full rounded border px-3 py-2" readonly="@(Model.Current?.IsCompleted == true ? "readonly" : null)" /></div>
+        <div class="sm:col-span-2 lg:col-span-3"><label asp-for="Header.Notes" class="block text-sm">Observações</label><textarea asp-for="Header.Notes" rows="2" class="mt-1 w-full rounded border px-3 py-2" readonly="@(Model.Current?.IsCompleted == true ? "readonly" : null)"></textarea></div>
+        @if (Model.Current?.IsCompleted != true)
+        {
+            <div class="flex items-end"><button class="rounded bg-slate-900 px-4 py-2 text-white">Salvar rascunho</button></div>
+        }
+    </form>
+
+    @if (Model.Current is not null)
+    {
+        @if (!Model.Current.IsCompleted)
+        {
+            <form id="purchase-checkout-form" method="post" asp-page-handler="Complete" asp-all-route-data="Model.ListFilters" asp-route-id="@Model.Id"></form>
+        }
+        <div class="mt-6 overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead><tr class="border-b text-slate-600"><th class="py-2">Produto</th><th>Quantidade</th><th>Custo unitário</th><th>Total</th><th>Margem (%)</th><th>Preço de venda</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var line in Model.Current.Items)
+                {
+                    <tr class="border-b last:border-0"><td class="py-2">@line.Product.Name</td><td>@line.Quantity</td><td>R$ @line.UnitCost.ToString("N2", CultureInfo.GetCultureInfo("pt-BR"))</td><td>R$ @((line.Quantity * line.UnitCost).ToString("N2", CultureInfo.GetCultureInfo("pt-BR")))</td>
+                        @if (Model.Current.IsCompleted)
+                        {
+                            <td>@(line.MarginAtReceipt?.ToString("N2") ?? "—")</td><td>@(line.SalePriceAtReceipt?.ToString("N2") ?? "—")</td>
+                        }
+                        else
+                        {
+                            var edited = Model.Checkout.Prices.GetValueOrDefault(line.Id);
+                            <td><input form="purchase-checkout-form" name="Checkout.Prices[@line.Id].MarginPercent" type="number" step="0.01" min="0" aria-label="Margem de @line.Product.Name" value="@((edited?.MarginPercent ?? line.Product.MarginPercent).ToString(CultureInfo.InvariantCulture))" class="w-24 rounded border px-2 py-1" /></td>
+                            <td><input form="purchase-checkout-form" name="Checkout.Prices[@line.Id].SalePrice" type="number" step="0.01" min="0" aria-label="Preço de venda de @line.Product.Name" placeholder="Automático" value="@edited?.SalePrice?.ToString(CultureInfo.InvariantCulture)" class="w-28 rounded border px-2 py-1" /></td>
+                        }
+                        <td class="text-right">
+                            @if (!Model.Current.IsCompleted)
+                            {
+                                <form method="post" asp-page="./Edit" asp-all-route-data="Model.ListFilters" asp-page-handler="RemoveItem" asp-route-id="@Model.Id"><input type="hidden" name="itemId" value="@line.Id" /><button class="text-red-700 underline">Remover</button></form>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <p class="mt-3 text-right font-semibold">Total: R$ @Model.Current.Total.ToString("N2", CultureInfo.GetCultureInfo("pt-BR"))</p>
+        </div>
+
+        @if (!Model.Current.IsCompleted)
+        {
+            <form method="post" asp-page="./Edit" asp-all-route-data="Model.ListFilters" asp-page-handler="AddItem" asp-route-id="@Model.Id" class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="sm:col-span-2"><label asp-for="Line.ProductId" class="block text-sm">Produto</label><select asp-for="Line.ProductId" class="mt-1 w-full rounded border px-3 py-2" required><option value="">Selecione</option>@foreach (var product in Model.Products) { <option value="@product.Id">@product.Name</option> }</select></div>
+                <div><label asp-for="Line.Quantity" class="block text-sm">Quantidade</label><input asp-for="Line.Quantity" type="number" min="1" class="mt-1 w-full rounded border px-3 py-2" required /></div>
+                <div><label asp-for="Line.UnitCost" class="block text-sm">Custo unitário</label><input asp-for="Line.UnitCost" type="number" min="0" step="0.01" class="mt-1 w-full rounded border px-3 py-2" required /></div>
+                <div class="sm:col-span-2 lg:col-span-4"><button class="rounded border px-4 py-2">Adicionar produto</button></div>
+            </form>
+            <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div><label asp-for="Checkout.PayNow" class="block text-sm">Pagamento</label><select asp-for="Checkout.PayNow" form="purchase-checkout-form" class="mt-1 w-full rounded border px-3 py-2"><option value="false">A prazo</option><option value="true">À vista no Caixa</option></select></div>
+                <div><label asp-for="Checkout.CashAccountId" class="block text-sm">Conta caixa (à vista)</label><select asp-for="Checkout.CashAccountId" form="purchase-checkout-form" class="mt-1 w-full rounded border px-3 py-2"><option value="0">Selecione</option>@foreach (var account in Model.CashAccounts) { <option value="@account.Id">@account.Name</option> }</select></div>
+                <div><label asp-for="Checkout.Method" class="block text-sm">Meio (à vista)</label><select asp-for="Checkout.Method" form="purchase-checkout-form" class="mt-1 w-full rounded border px-3 py-2">@foreach (var method in Enum.GetValues<PaymentMethod>()) { <option value="@method">@PaymentLabels.For(method)</option> }</select></div>
+                <div><label asp-for="Checkout.Installments" class="block text-sm">Parcelas (a prazo)</label><input asp-for="Checkout.Installments" form="purchase-checkout-form" type="number" min="1" max="60" class="mt-1 w-full rounded border px-3 py-2" /></div>
+                <div><label asp-for="Checkout.IntervalDays" class="block text-sm">Intervalo em dias</label><input asp-for="Checkout.IntervalDays" form="purchase-checkout-form" type="number" min="1" max="365" class="mt-1 w-full rounded border px-3 py-2" /></div>
+            </div>
+            <p class="mt-3 text-sm text-slate-600">Deixe o preço de venda vazio para calcular pela margem. Com margem zero, o preço cadastrado é mantido.</p>
+            <div class="mt-4 text-right">
+                <button type="submit" form="purchase-checkout-form"
+                        class="rounded bg-green-700 px-4 py-2 text-white disabled:opacity-50" disabled="@(Model.Current.Items.Count == 0 || Model.Current.Total <= 0)">Concluir compra</button>
+            </div>
+        }
+        else
+        {
+            <a asp-page="/Documents/Print" asp-route-kind="compra" asp-route-id="@Model.Current.Id" class="mt-4 inline-block rounded border px-4 py-2">Imprimir compra</a>
+            <p class="mt-4 text-sm text-slate-600">Concluída em @Model.Current.CompletedDate?.ToString("dd/MM/yyyy"). @(Model.Current.IsPaidAtCheckout ? "Pagamento registrado no Caixa." : $"Primeiro vencimento em {Model.Current.DueDate:dd/MM/yyyy}.")</p>
+            @if (Model.Current.ReversedDate is DateOnly reversed)
+            {
+                <p class="mt-2 text-sm">Estornada em @reversed.ToString("dd/MM/yyyy"). @Model.Current.ReversalReason</p>
+            }
+            else if (!Model.Current.IsPaidAtCheckout && Model.Current.Items.All(item => item.StockRevisionAtReceipt.HasValue))
+            {
+                <form method="post" asp-page-handler="Reverse" asp-all-route-data="Model.ListFilters" asp-route-id="@Model.Id" class="mt-4 flex flex-wrap items-end gap-3">
+                    <div><label for="purchase-reversal-reason" class="block text-sm">Motivo do estorno</label><input id="purchase-reversal-reason" name="reason" required maxlength="240" class="mt-1 rounded border px-3 py-2" /></div>
+                    <button class="rounded border px-4 py-2 text-red-700">Estornar compra</button>
+                </form>
+            }
+        }
+    }
+</section>

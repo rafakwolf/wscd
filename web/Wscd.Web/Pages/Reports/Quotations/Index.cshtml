@@ -1,0 +1,52 @@
+@page "/relatorios/orcamentos"
+@using System.Globalization
+@model Wscd.Web.Pages.Reports.Quotations.IndexModel
+@{
+    ViewData["Title"] = "Orçamentos por período";
+    var culture = CultureInfo.GetCultureInfo("pt-BR");
+}
+
+<section class="rounded-lg bg-white p-6 shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-semibold">Orçamentos por período</h1>
+        <div class="flex flex-wrap gap-2 print:hidden">
+            <a asp-page="/Quotations/Index" class="rounded border px-4 py-2">Ir para Orçamentos</a>
+            @if (Model.Items.Count > 0)
+            {
+                <button type="button" onclick="window.print()" class="rounded border px-4 py-2">Imprimir / Salvar PDF</button>
+            }
+        </div>
+    </div>
+    <form method="get" class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+        <div><label asp-for="From" class="block text-sm">Data inicial</label><input asp-for="From" type="date" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="To" class="block text-sm">Data final</label><input asp-for="To" type="date" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Customer" class="block text-sm">Cliente</label><input asp-for="Customer" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div class="flex items-end"><button class="rounded bg-slate-900 px-4 py-2 text-white">Gerar relatório</button></div>
+    </form>
+    @if (Model.Error is not null)
+    {
+        <p role="alert" class="mt-4 rounded bg-red-50 p-3 text-red-700">@Model.Error</p>
+    }
+    else
+    {
+        <p class="mt-4 text-sm">De @Model.From?.ToString("dd/MM/yyyy") a @Model.To?.ToString("dd/MM/yyyy") · Cliente: @(string.IsNullOrWhiteSpace(Model.Customer) ? "todos" : Model.Customer)</p>
+        @if (Model.Items.Count == 0)
+        {
+            <p class="py-6 text-center text-sm text-slate-500">Nenhum orçamento encontrado.</p>
+        }
+        else
+        {
+            <div class="mt-3 overflow-x-auto print:overflow-visible">
+                <table class="w-full text-left text-sm">
+                    <thead><tr class="border-b"><th scope="col" class="py-2">Número</th><th scope="col">Data</th><th scope="col">Cliente</th><th scope="col">Situação</th><th scope="col" class="text-right">Total</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr class="border-b"><td class="py-2">@item.Id</td><td>@item.Date.ToString("dd/MM/yyyy")</td><td>@item.CustomerName</td><td>@(item.IsCancelledSale ? "Venda cancelada" : item.IsConverted ? "Convertido" : item.IsCompleted ? "Concluído" : "Rascunho")</td><td class="text-right">@item.Total.ToString("C", culture)</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</section>

@@ -72,3 +72,10 @@ backup/
 
 *.fdb
 .DS_Store
+
+# .NET build output
+**/bin/
+**/obj/
+**/node_modules/
+/.devcontainer/.env
+/.devcontainer/.bash_history
