@@ -64,6 +64,7 @@ public sealed class QuotationService(
                     item.UnitPrice = pricing.Price;
                     item.Total = pricing.Total;
                 }
+                RefreshDocumentDiscount(quotation);
             }
 
             quotation.CustomerId = customerId;
@@ -113,13 +114,42 @@ public sealed class QuotationService(
                 DiscountPercent = pricing.Discount,
                 Total = pricing.Total
             });
+            RefreshDocumentDiscount(quotation);
             return true;
         });
     }
 
     public Task<bool> RemoveItemAsync(int id, int itemId) => store.UpdateAsync(id, quotation =>
-        !quotation.IsCompleted && quotation.Items.SingleOrDefault(item => item.Id == itemId) is { } item &&
-        quotation.Items.Remove(item));
+    {
+        if (quotation.IsCompleted ||
+            quotation.Items.SingleOrDefault(item => item.Id == itemId) is not { } item)
+        {
+            return false;
+        }
+        quotation.Items.Remove(item);
+        RefreshDocumentDiscount(quotation);
+        return true;
+    });
+
+    public Task<bool> SetDocumentDiscountAsync(int id, decimal percent) =>
+        ItemPricing.ValidDocumentDiscount(percent) ? store.UpdateAsync(id, quotation =>
+        {
+            if (quotation.IsCompleted)
+            {
+                return false;
+            }
+            quotation.DocumentDiscountPercent = percent;
+            ItemPricing.ApplyDocumentDiscount(quotation.Items, percent);
+            return true;
+        }) : Task.FromResult(false);
+
+    private static void RefreshDocumentDiscount(Quotation quotation)
+    {
+        if (quotation.DocumentDiscountPercent > 0)
+        {
+            ItemPricing.ApplyDocumentDiscount(quotation.Items, quotation.DocumentDiscountPercent);
+        }
+    }
 
     public Task<bool> SetCompletedAsync(int id, bool completed) => store.UpdateAsync(id, quotation =>
     {

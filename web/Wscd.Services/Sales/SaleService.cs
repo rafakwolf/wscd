@@ -70,6 +70,7 @@ public sealed class SaleService(
                     item.UnitPrice = pricing.Price;
                     item.Total = pricing.Total;
                 }
+                RefreshDocumentDiscount(sale);
             }
 
             sale.CustomerId = customerId;
@@ -111,6 +112,7 @@ public sealed class SaleService(
             CustomerId = quotation.CustomerId,
             SellerId = quotation.SellerId,
             QuotationId = quotation.Id,
+            DocumentDiscountPercent = quotation.DocumentDiscountPercent,
             Notes = quotation.Notes,
             Date = date
         };
@@ -180,13 +182,42 @@ public sealed class SaleService(
                 CommissionPercent = commissionPercent,
                 Total = pricing.Total
             });
+            RefreshDocumentDiscount(sale);
             return true;
         });
     }
 
     public Task<bool> RemoveItemAsync(int id, int itemId, Guid? expectedRevision = null) => store.UpdateAsync(id, sale =>
-        CanChange(sale) && (expectedRevision is null || sale.Revision == expectedRevision) &&
-        sale.Items.SingleOrDefault(item => item.Id == itemId) is { } item && sale.Items.Remove(item));
+    {
+        if (!CanChange(sale) || (expectedRevision is Guid revision && sale.Revision != revision) ||
+            sale.Items.SingleOrDefault(item => item.Id == itemId) is not { } item)
+        {
+            return false;
+        }
+        sale.Items.Remove(item);
+        RefreshDocumentDiscount(sale);
+        return true;
+    });
+
+    public Task<bool> SetDocumentDiscountAsync(int id, decimal percent, Guid? expectedRevision = null) =>
+        ItemPricing.ValidDocumentDiscount(percent) ? store.UpdateAsync(id, sale =>
+        {
+            if (!CanChange(sale) || (expectedRevision is Guid revision && sale.Revision != revision))
+            {
+                return false;
+            }
+            sale.DocumentDiscountPercent = percent;
+            ItemPricing.ApplyDocumentDiscount(sale.Items, percent);
+            return true;
+        }) : Task.FromResult(false);
+
+    private static void RefreshDocumentDiscount(Sale sale)
+    {
+        if (sale.DocumentDiscountPercent > 0)
+        {
+            ItemPricing.ApplyDocumentDiscount(sale.Items, sale.DocumentDiscountPercent);
+        }
+    }
 
     public Task<bool> DeleteDraftAsync(int id) => store.DeleteDraftAsync(id);
 
@@ -210,7 +241,8 @@ public sealed class SaleService(
         });
     }
 
-    public async Task<SaleCheckout> CheckoutAsync(int id, IReadOnlyList<SalePaymentInput> payments, Guid expectedRevision, DateOnly? dueDate = null)
+    public async Task<SaleCheckout> CheckoutAsync(int id, IReadOnlyList<SalePaymentInput> payments, Guid expectedRevision,
+        DateOnly? dueDate = null, int installments = 1, int intervalDays = 30)
     {
         if (await store.FindAsync(id) is not { IsCompleted: false, Items.Count: > 0 } sale ||
             sale.Total is <= 0 or > MaxSaleTotal)
@@ -240,17 +272,26 @@ public sealed class SaleService(
             return SaleCheckout.InvalidDueDate;
         }
 
-        // shortcut: one due date per sale; add installments when a payment schedule is needed.
-        var receivable = dueDate is DateOnly date ? new AccountReceivable
+        IReadOnlyList<Installment> schedule = [];
+        if (dueDate is DateOnly date)
+        {
+            if (InstallmentSchedule.Build(remaining, date, installments, intervalDays) is not { } validSchedule)
+            {
+                return SaleCheckout.InvalidInstallments;
+            }
+            schedule = validSchedule;
+        }
+        var receivables = schedule.Select(installment => new AccountReceivable
         {
             OrganizationId = sale.OrganizationId,
             SaleId = sale.Id,
             CustomerId = sale.CustomerId,
             IssueDate = sale.Date,
-            DueDate = date,
-            Amount = remaining,
-            Balance = remaining
-        } : null;
+            DueDate = installment.DueDate,
+            Amount = installment.Amount,
+            Balance = installment.Amount,
+            Revision = Guid.NewGuid()
+        }).ToArray();
 
         var completedAt = DateTimeOffset.UtcNow;
         var receipts = payments.Select(payment => new SalePayment
@@ -262,10 +303,11 @@ public sealed class SaleService(
             Amount = payment.Amount,
             ReceivedAtUtc = completedAt
         }).ToArray();
-        return await store.CheckoutAsync(sale, receipts, receivable, completedAt);
+        return await store.CheckoutAsync(sale, receipts, receivables, completedAt);
     }
 
-    public async Task<SaleCancellation> CancelAsync(int id, ReversalInput input, Guid? receivableRevision, string? userId)
+    public async Task<SaleCancellation> CancelAsync(int id, ReversalInput input, Guid? receivableRevision, string? userId,
+        int? cashAccountId = null, PaymentMethod? refundMethod = null)
     {
         var sale = await store.FindAsync(id);
         if (sale is null)
@@ -284,12 +326,22 @@ public sealed class SaleService(
         {
             return SaleCancellation.InvalidReason;
         }
-        if (sale.Revision != input.Revision || sale.Receivable?.Revision != receivableRevision)
+        if (sale.Revision != input.Revision || sale.ReceivableRevision != receivableRevision)
         {
             return SaleCancellation.Conflict;
         }
 
-        return await store.CancelAsync(sale, cancellation);
+        SaleRefundPayment? refund = null;
+        if (sale.ActivePayments().Any())
+        {
+            if (cashAccountId is not > 0 || refundMethod is not PaymentMethod method || !Enum.IsDefined(method))
+            {
+                return SaleCancellation.InvalidRefund;
+            }
+            refund = new(cashAccountId.Value, method);
+        }
+
+        return await store.CancelAsync(sale, cancellation, refund);
     }
 
     public async Task<SaleReturnReview> ReviewReturnAsync(int id, SaleReturnInput input, string? userId)
@@ -303,7 +355,7 @@ public sealed class SaleService(
         {
             return new(SaleReturnResult.InvalidSale, sale);
         }
-        if (sale.Revision != input.Revision || sale.Receivable?.Revision != input.ReceivableRevision)
+        if (sale.Revision != input.Revision || sale.ReceivableRevision != input.ReceivableRevision)
         {
             return new(SaleReturnResult.Conflict, sale);
         }
@@ -351,8 +403,10 @@ public sealed class SaleService(
         }
 
         var total = result.Items.Sum(item => item.Amount);
-        result.ReceivableReduction = Math.Min(total, sale.Receivable?.Balance ?? 0);
-        result.RefundAmount = total - result.ReceivableReduction;
+        result.ReceivableReduction = Math.Min(total, sale.Receivables.Sum(account => account.Balance));
+        var refundable = Math.Max(0m, sale.ActivePayments().Sum(payment => payment.PrincipalPaidInCash) -
+            sale.Returns.Sum(item => item.RefundAmount));
+        result.RefundAmount = Math.Min(total - result.ReceivableReduction, refundable);
         return new(SaleReturnResult.Ready, sale, result);
     }
 

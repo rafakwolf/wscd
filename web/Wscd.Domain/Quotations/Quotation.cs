@@ -14,6 +14,7 @@ public sealed class Quotation : IOrganizationScoped
     public Seller Seller { get; set; } = null!;
     public DateOnly Date { get; set; }
     public string? Notes { get; set; }
+    public decimal DocumentDiscountPercent { get; set; }
     public bool IsCompleted { get; set; }
     public Sale? Sale { get; set; }
     public Guid Revision { get; set; }
@@ -21,7 +22,7 @@ public sealed class Quotation : IOrganizationScoped
     public decimal Total => Items.Sum(item => item.Total);
 }
 
-public sealed class QuotationItem : IOrganizationScoped
+public sealed class QuotationItem : IOrganizationScoped, IPricedItem
 {
     public int Id { get; set; }
     public Guid OrganizationId { get; set; }

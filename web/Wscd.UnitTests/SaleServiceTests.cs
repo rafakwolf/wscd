@@ -105,11 +105,11 @@ public sealed class SaleServiceTests
     [Fact]
     public async Task CancellationRequiresACompletedSaleWithReasonAndCurrentReceivable()
     {
-        var sale = new Sale { Id = 1, Revision = Guid.NewGuid(), Receivable = new() { Revision = Guid.NewGuid() } };
+        var sale = new Sale { Id = 1, Revision = Guid.NewGuid(), Receivables = { new() { Revision = Guid.NewGuid() } } };
         var store = new Store { Sale = sale };
         var service = new SaleService(store, null!, null!, new Sellers(), null!, null!, null!);
         var input = new ReversalInput { Revision = sale.Revision, Reason = "  Compra desfeita  " };
-        var titleRevision = sale.Receivable.Revision;
+        var titleRevision = sale.ReceivableRevision;
 
         Assert.Equal(SaleCancellation.NotFound, await service.CancelAsync(99, input, titleRevision, "user"));
         Assert.Equal(SaleCancellation.InvalidSale, await service.CancelAsync(sale.Id, input, titleRevision, "user"));
@@ -136,9 +136,10 @@ public sealed class SaleServiceTests
             Id = 1,
             CompletedAtUtc = DateTimeOffset.UtcNow,
             Revision = Guid.NewGuid(),
-            Receivable = new() { Balance = 4m, Revision = Guid.NewGuid() }
+            Receivables = { new() { Balance = 4m, Revision = Guid.NewGuid() } }
         };
         sale.Items.Add(new SaleItem { Id = 2, Quantity = 3, Total = 10m });
+        sale.Payments.Add(new SalePayment { Amount = 6m });
         var store = new Store { Sale = sale };
         var service = new SaleService(store, null!, null!, new Sellers(), null!, null!, null!);
         var line = new SaleReturnLineInput { SaleItemId = 2, Quantity = 1, Restock = true };
@@ -146,7 +147,7 @@ public sealed class SaleServiceTests
         {
             Reason = " Cliente devolveu ",
             Revision = sale.Revision,
-            ReceivableRevision = sale.Receivable.Revision,
+            ReceivableRevision = sale.ReceivableRevision,
             Lines = [line]
         };
 
@@ -167,7 +168,7 @@ public sealed class SaleServiceTests
         Assert.Equal(SaleReturnResult.Conflict, (await service.RegisterReturnAsync(1, input, "user")).Result);
 
         input.Revision = sale.Revision;
-        input.ReceivableRevision = sale.Receivable.Revision;
+        input.ReceivableRevision = sale.ReceivableRevision;
         Assert.Equal(SaleReturnResult.InvalidRefund, (await service.RegisterReturnAsync(1, input, "user")).Result);
         input.CashAccountId = 7;
         input.RefundMethod = PaymentMethod.Pix;
@@ -179,14 +180,34 @@ public sealed class SaleServiceTests
         Assert.False(Assert.Single(second.Return.Items).Restock);
 
         input.Revision = sale.Revision;
-        input.ReceivableRevision = sale.Receivable.Revision;
+        input.ReceivableRevision = sale.ReceivableRevision;
         Assert.Equal(SaleReturnResult.Recorded, (await service.RegisterReturnAsync(1, input, "user")).Result);
         Assert.Equal(10m, sale.Returns.Sum(saleReturn => saleReturn.Total));
         Assert.Equal(3, sale.ReturnedQuantity(2));
         input.Revision = sale.Revision;
-        input.ReceivableRevision = sale.Receivable.Revision;
+        input.ReceivableRevision = sale.ReceivableRevision;
         Assert.Equal(SaleReturnResult.InvalidItems, (await service.RegisterReturnAsync(1, input, "user")).Result);
         Assert.Equal(SaleCancellation.HasReturns, await service.CancelAsync(1, input, input.ReceivableRevision, "user"));
+    }
+
+    [Fact]
+    public async Task ReturnRefundIsLimitedToPrincipalActuallyPaid()
+    {
+        var title = new AccountReceivable { Id = 1, Amount = 100m, Revision = Guid.NewGuid() };
+        title.Payments.Add(new SalePayment { Amount = 92m, Interest = 2m, Discount = 10m });
+        var sale = new Sale { Id = 1, CompletedAtUtc = DateTimeOffset.UtcNow, Receivables = { title } };
+        sale.Items.Add(new SaleItem { Id = 1, Quantity = 1, Total = 100m });
+        var service = new SaleService(new Store { Sale = sale }, null!, null!, new Sellers(), null!, null!, null!);
+
+        var review = await service.ReviewReturnAsync(1, new SaleReturnInput
+        {
+            Revision = sale.Revision, ReceivableRevision = sale.ReceivableRevision, Reason = "Devolução",
+            Lines = [new SaleReturnLineInput { SaleItemId = 1, Quantity = 1 }]
+        }, "user");
+
+        Assert.Equal(SaleReturnResult.Ready, review.Result);
+        Assert.Equal(90m, review.Return!.RefundAmount);
+        Assert.Equal(100m, review.Return.Total);
     }
 
     [Fact]
@@ -255,10 +276,10 @@ public sealed class SaleServiceTests
             return Task.FromResult(true);
         }
 
-        public Task<SaleCheckout> CheckoutAsync(Sale sale, IReadOnlyList<SalePayment> payments, AccountReceivable? receivable, DateTimeOffset completedAt)
+        public Task<SaleCheckout> CheckoutAsync(Sale sale, IReadOnlyList<SalePayment> payments, IReadOnlyList<AccountReceivable> receivables, DateTimeOffset completedAt)
         {
             Payments = payments;
-            Receivable = receivable;
+            Receivable = receivables.SingleOrDefault();
             CompletedAt = completedAt;
             return Task.FromResult(SaleCheckout.Completed);
         }
@@ -275,7 +296,7 @@ public sealed class SaleServiceTests
         }
         public Task<IReadOnlyList<SaleSummary>> ListAsync(string? search, DateOnly? from, DateOnly? to, SaleStatus? status) => throw new NotSupportedException();
 
-        public Task<SaleCancellation> CancelAsync(Sale sale, SettlementReversal cancellation)
+        public Task<SaleCancellation> CancelAsync(Sale sale, SettlementReversal cancellation, SaleRefundPayment? refund)
         {
             Cancellation = cancellation;
             sale.CancelledAtUtc = cancellation.AtUtc;
@@ -286,7 +307,7 @@ public sealed class SaleServiceTests
         {
             sale.Returns.Add(saleReturn);
             sale.Revision = Guid.NewGuid();
-            if (sale.Receivable is { } title)
+            if (sale.Receivables.SingleOrDefault() is { } title)
             {
                 title.Balance -= saleReturn.ReceivableReduction;
                 title.Revision = Guid.NewGuid();

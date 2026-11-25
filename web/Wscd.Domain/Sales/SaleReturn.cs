@@ -18,7 +18,7 @@ public sealed class SaleReturn : IOrganizationScoped
     public CashAccount? CashAccount { get; set; }
     public PaymentMethod? RefundMethod { get; set; }
     public List<SaleReturnItem> Items { get; } = [];
-    public decimal Total => ReceivableReduction + RefundAmount;
+    public decimal Total => Items.Sum(item => item.Amount);
 }
 
 public sealed class SaleReturnItem : IOrganizationScoped

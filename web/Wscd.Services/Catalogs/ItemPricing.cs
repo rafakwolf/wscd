@@ -17,7 +17,26 @@ internal static class ItemPricing
             ? promotion.PromotionPrice
             : product.SalePrice;
         var discount = decimal.Round(discountPercent, 2, MidpointRounding.AwayFromZero);
-        var total = decimal.Round(quantity * price * (100 - discount) / 100, 2, MidpointRounding.AwayFromZero);
+        var total = WithDiscount(quantity * price, discount);
         return price < 0 || total > MaxLineTotal ? null : (price, discount, total);
     }
+
+    internal static bool ValidDocumentDiscount(decimal percent) =>
+        percent is >= 0 and <= 100 && decimal.Round(percent, 2) == percent;
+
+    internal static void ApplyDocumentDiscount(IEnumerable<IPricedItem> items, decimal percent)
+    {
+        var subtotal = 0m;
+        var previousNet = 0m;
+        foreach (var item in items.OrderBy(item => item.ProductId))
+        {
+            subtotal += WithDiscount(item.Quantity * item.UnitPrice, item.DiscountPercent);
+            var net = WithDiscount(subtotal, percent);
+            item.Total = net - previousNet;
+            previousNet = net;
+        }
+    }
+
+    private static decimal WithDiscount(decimal amount, decimal percent) =>
+        decimal.Round(amount * (100 - percent) / 100, 2, MidpointRounding.AwayFromZero);
 }

@@ -44,21 +44,10 @@ public sealed class BusinessRuleFixesTests
     }
 
     [Fact]
-    public async Task PurchaseCompletionRejectsZeroTotalPreservesManualPriceAndSyncsPromotion()
+    public async Task PurchaseCompletionRejectsZeroTotalAndRespectsManualAndSuggestedPrices()
     {
         var orgId = Guid.NewGuid();
         var product = new Product { Id = 1, OrganizationId = orgId, Name = "Arroz", Cost = 10m, MarginPercent = 0m, SalePrice = 25m };
-        var promo = new Promotion
-        {
-            Id = 2,
-            OrganizationId = orgId,
-            ProductId = 1,
-            RegularPrice = 25m,
-            DiscountPercent = 10m,
-            PromotionPrice = 22.50m,
-            StartDate = new DateOnly(2026, 11, 1),
-            EndDate = new DateOnly(2026, 11, 30)
-        };
         var purchase = new Purchase
         {
             Id = 3,
@@ -70,13 +59,11 @@ public sealed class BusinessRuleFixesTests
             Items = [new PurchaseItem { Id = 1, ProductId = 1, Quantity = 2, UnitCost = 0m }]
         };
         var purchaseStore = new InMemoryPurchaseStore(purchase, product);
-        var promoStore = new InMemoryPromotionStore(promo, product);
         var service = new PurchaseService(
             purchaseStore,
             new Suppliers(),
             new InMemoryProductCatalog(product),
-            new Org(orgId),
-            promoStore);
+            new Org(orgId));
 
         // Total == 0 must be rejected.
         var zeroResult = await service.CompleteAsync(purchase.Id);
@@ -90,15 +77,20 @@ public sealed class BusinessRuleFixesTests
         Assert.True(okResult.Succeeded);
         Assert.Equal(25m, Assert.Single(purchaseStore.CompletedReceipts!).SalePrice);
 
-        // MarginPercent > 0 recalculates SalePrice and updates Promotion.
+        // MarginPercent > 0 recalculates SalePrice.
         purchase.IsCompleted = false;
         product.MarginPercent = 50m;
         purchase.Items[0].UnitCost = 20m;
         purchase.Total = 40m;
         Assert.True((await service.CompleteAsync(purchase.Id)).Succeeded);
         Assert.Equal(30m, Assert.Single(purchaseStore.CompletedReceipts!).SalePrice);
-        Assert.Equal(30m, promo.RegularPrice);
-        Assert.Equal(27m, promo.PromotionPrice);
+        purchase.IsCompleted = false;
+        Assert.True((await service.CompleteAsync(purchase.Id, new PurchaseCheckoutInput
+        {
+            PayNow = true, CashAccountId = 5, Prices = { [1] = new() { MarginPercent = 20m, SalePrice = 28m } }
+        })).Succeeded);
+        var receipt = Assert.Single(purchaseStore.CompletedReceipts!);
+        Assert.Equal((20m, 28m), (receipt.MarginPercent, receipt.SalePrice));
     }
 
     private sealed record Org(Guid? OrganizationId) : ICurrentOrganization;
@@ -136,6 +128,7 @@ public sealed class BusinessRuleFixesTests
 
     private sealed class InMemoryPromotionStore(Promotion? promo, Product product) : IPromotionStore
     {
+        public Task<int?> AddBatchAsync(IReadOnlyList<Promotion> promotions) => throw new NotSupportedException();
         private Promotion? current = promo;
         public Task<IReadOnlyList<PromotionSummary>> ListAsync() => throw new NotSupportedException();
         public Task<Promotion?> FindAsync(int id) => Task.FromResult(current?.Id == id ? current : null);
@@ -162,7 +155,10 @@ public sealed class BusinessRuleFixesTests
         public Task<bool> AddItemAsync(int purchaseId, PurchaseItem item, decimal lineTotal) => throw new NotSupportedException();
         public Task<bool> RemoveItemAsync(int purchaseId, int itemId, decimal lineTotal) => throw new NotSupportedException();
         public Task<bool> DeleteDraftAsync(int id) => throw new NotSupportedException();
-        public Task<bool> CompleteAsync(int id, DateOnly dueDate, DateOnly receivedDate, IReadOnlyList<ProductReceipt> receipts)
+        public Task<IReadOnlyList<PurchaseReceiptRow>> ListReceiptRowsAsync(IReadOnlyList<int> purchaseIds) => throw new NotSupportedException();
+        public Task<bool> ReverseAsync(int id, DateOnly date, string reason) => throw new NotSupportedException();
+        public Task<bool> CompleteAsync(int id, DateOnly? dueDate, DateOnly receivedDate, IReadOnlyList<ProductReceipt> receipts,
+            IReadOnlyList<Wscd.Services.Sales.Installment> installments, Wscd.Services.Sales.SalePaymentInput? payment)
         {
             CompletedReceipts = receipts;
             purchase.IsCompleted = true;

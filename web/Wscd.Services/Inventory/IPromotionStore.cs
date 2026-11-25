@@ -9,6 +9,7 @@ public interface IPromotionStore
     Task<Promotion?> FindByProductAsync(int productId);
     Task<bool> SaveAsync(Promotion promotion);
     Task<bool> DeleteAsync(int id);
+    Task<int?> AddBatchAsync(IReadOnlyList<Promotion> promotions);
 }
 
 public sealed record PromotionSummary(

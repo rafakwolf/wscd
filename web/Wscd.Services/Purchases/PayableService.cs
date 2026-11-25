@@ -21,18 +21,24 @@ public sealed class PayableService(IPayableStore store, ICatalogService<Supplier
             return null;
         }
 
-        var account = new AccountPayable
+        if (InstallmentSchedule.Build(input.Amount, input.DueDate, input.Installments, input.IntervalDays) is not { } schedule)
+        {
+            return null;
+        }
+
+        var accounts = schedule.Select(installment => new AccountPayable
         {
             OrganizationId = organizationId,
             SupplierId = input.PartyId,
             Description = input.Description!.Trim(),
             Document = string.IsNullOrWhiteSpace(input.Document) ? null : input.Document.Trim(),
             CreatedDate = input.IssueDate,
-            DueDate = input.DueDate,
-            Amount = input.Amount,
-            Balance = input.Amount
-        };
-        return await store.CreateAsync(account) ? account.Id : null;
+            DueDate = installment.DueDate,
+            Amount = installment.Amount,
+            Balance = installment.Amount,
+            Revision = Guid.NewGuid()
+        }).ToArray();
+        return await store.CreateAsync(accounts) ? accounts[0].Id : null;
     }
 
     public async Task<bool> UpdateManualAsync(int id, ManualTitleInput input, Guid expectedRevision)
@@ -64,11 +70,15 @@ public sealed class PayableService(IPayableStore store, ICatalogService<Supplier
         {
             return TitleSettlement.NotFound;
         }
+        if (account.CancelledDate.HasValue)
+        {
+            return TitleSettlement.CancelledTitle;
+        }
         if (account.Revision != expectedRevision)
         {
             return TitleSettlement.Conflict;
         }
-        if (!payment.IsValid(account.Balance))
+        if (!payment.Settles(account.Balance, 9_999_999_999.99m))
         {
             return TitleSettlement.InvalidPayment;
         }
@@ -80,6 +90,9 @@ public sealed class PayableService(IPayableStore store, ICatalogService<Supplier
             CashAccountId = payment.CashAccountId,
             Method = payment.Method,
             Amount = payment.Amount,
+            Interest = payment.Interest,
+            Penalty = payment.Penalty,
+            Discount = payment.Discount,
             PaidAtUtc = DateTimeOffset.UtcNow
         });
     }

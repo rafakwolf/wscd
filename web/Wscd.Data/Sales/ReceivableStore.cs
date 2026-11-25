@@ -40,15 +40,16 @@ public sealed class ReceivableStore(WscdDbContext db) : IReceivableStore
             .ToListAsync();
     }
 
-    public Task<AccountReceivable?> FindAsync(int id) => db.AccountsReceivable.AsNoTracking()
+    public Task<AccountReceivable?> FindAsync(int id) => db.AccountsReceivable.AsNoTrackingWithIdentityResolution()
         .Include(account => account.Customer)
         .Include(account => account.Sale).ThenInclude(sale => sale!.Payments)
         .Include(account => account.Sale).ThenInclude(sale => sale!.Returns)
+        .Include(account => account.Sale).ThenInclude(sale => sale!.Receivables).ThenInclude(title => title.Payments)
         .Include(account => account.Payments.OrderByDescending(payment => payment.Id)).ThenInclude(payment => payment.CashAccount)
-        .AsSingleQuery()
+        .AsSplitQuery()
         .SingleOrDefaultAsync(account => account.Id == id);
 
-    public Task<bool> CreateAsync(AccountReceivable account) => db.CreateTitleAsync(account);
+    public Task<bool> CreateAsync(IReadOnlyList<AccountReceivable> accounts) => db.CreateTitlesAsync(accounts);
 
     public async Task<bool> UpdateManualAsync(AccountReceivable account, Guid expectedRevision)
     {
@@ -92,17 +93,20 @@ public sealed class ReceivableStore(WscdDbContext db) : IReceivableStore
 
     public Task<TitleSettlement> ReceiveAsync(AccountReceivable account, SalePayment payment) =>
         db.RecordSettlementAsync(account.OrganizationId, payment.CashAccountId, () => db.AccountsReceivable
-            .Where(current => current.Id == account.Id && current.Revision == account.Revision && current.Balance >= payment.Amount)
-            .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, current => current.Balance - payment.Amount)
+            .Where(current => current.Id == account.Id && current.Revision == account.Revision && current.Balance >= payment.Principal)
+            .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, current => current.Balance - payment.Principal)
                 .SetProperty(current => current.Revision, Guid.NewGuid())), payment);
 
     public Task<TitleSettlement> ReverseAsync(AccountReceivable account, SalePayment payment, SettlementReversal reversal) =>
         db.ReverseSettlementAsync(
             () => db.AccountsReceivable.Where(current => current.Id == account.Id && current.Revision == account.Revision &&
-                    current.Balance <= current.Amount - payment.Amount)
-                .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, current => current.Balance + payment.Amount)
+                    current.Balance <= current.Amount - payment.Principal)
+                .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, current => current.Balance + payment.Principal)
                     .SetProperty(current => current.Revision, Guid.NewGuid())),
             () => db.SalePayments.Where(current => current.Id == payment.Id && current.AccountReceivableId == account.Id && current.ReversedAtUtc == null)
                 .ExecuteUpdateAsync(update => update.SetProperty(current => current.ReversedAtUtc, reversal.AtUtc)
-                    .SetProperty(current => current.ReversalReason, reversal.Reason).SetProperty(current => current.ReversedByUserId, reversal.UserId)));
+                    .SetProperty(current => current.ReversalReason, reversal.Reason).SetProperty(current => current.ReversedByUserId, reversal.UserId)),
+            account.Sale is { } sale ? () => db.Sales.Where(current => current.Id == sale.Id &&
+                    current.Revision == sale.Revision && current.CancelledAtUtc == null)
+                .ExecuteUpdateAsync(update => update.SetProperty(current => current.Revision, Guid.NewGuid())) : null);
 }

@@ -192,6 +192,9 @@ namespace Wscd.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<Guid?>("OperationProfileId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("IDOrganization");
@@ -225,6 +228,8 @@ namespace Wscd.Data.Migrations
                         .HasDatabaseName("UserNameIndex");
 
                     b.HasIndex("OrganizationId");
+
+                    b.HasIndex("OrganizationId", "OperationProfileId");
 
                     b.ToTable("AspNetUsers", (string)null);
                 });
@@ -483,7 +488,12 @@ namespace Wscd.Data.Migrations
                         .HasColumnType("numeric(12,2)");
 
                     b.Property<int>("Stock")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
+
+                    b.Property<Guid>("StockWithdrawalRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
 
                     b.Property<int?>("SupplierId")
                         .HasColumnType("integer")
@@ -794,6 +804,33 @@ namespace Wscd.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Wscd.Domain.Organizations.OperationProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ID");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("IDOrganization");
+
+                    b.PrimitiveCollection<string[]>("Permissions")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("OperationProfiles");
+                });
+
             modelBuilder.Entity("Wscd.Domain.Organizations.Organization", b =>
                 {
                     b.Property<Guid>("Id")
@@ -801,8 +838,26 @@ namespace Wscd.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("ID");
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<bool>("EnforceCreditLimit")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LegalName")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<int>("MinimumCustomerAge")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -813,13 +868,24 @@ namespace Wscd.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("IDOwnerUser");
 
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("TaxNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.HasKey("Id")
                         .HasName("PK_Organizations");
 
                     b.HasIndex("OwnerUserId")
                         .IsUnique();
 
-                    b.ToTable("Organizations", (string)null);
+                    b.ToTable("Organizations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Organizations_MinimumCustomerAge", "\"MinimumCustomerAge\" BETWEEN 0 AND 120");
+                        });
                 });
 
             modelBuilder.Entity("Wscd.Domain.Purchases.AccountPayable", b =>
@@ -838,6 +904,9 @@ namespace Wscd.Data.Migrations
                     b.Property<decimal>("Balance")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly?>("CancelledDate")
+                        .HasColumnType("date");
 
                     b.Property<DateOnly>("CreatedDate")
                         .HasColumnType("date")
@@ -875,14 +944,15 @@ namespace Wscd.Data.Migrations
 
                     b.HasIndex("OrganizationId", "DueDate");
 
-                    b.HasIndex("OrganizationId", "PurchaseId")
-                        .IsUnique();
+                    b.HasIndex("OrganizationId", "PurchaseId");
 
                     b.HasIndex("OrganizationId", "SupplierId");
 
                     b.ToTable("AccountsPayable", null, t =>
                         {
                             t.HasCheckConstraint("CK_AccountsPayable_Balance", "\"Balance\" BETWEEN 0 AND \"Amount\"");
+
+                            t.HasCheckConstraint("CK_AccountsPayable_Cancelled", "\"CancelledDate\" IS NULL OR \"Balance\" = 0");
                         });
                 });
 
@@ -907,6 +977,14 @@ namespace Wscd.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("IDCashAccount");
 
+                    b.Property<decimal>("Discount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("Interest")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<int>("Method")
                         .HasColumnType("integer");
 
@@ -916,6 +994,10 @@ namespace Wscd.Data.Migrations
 
                     b.Property<DateTimeOffset>("PaidAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Penalty")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<string>("ReversalReason")
                         .HasMaxLength(240)
@@ -936,6 +1018,8 @@ namespace Wscd.Data.Migrations
 
                     b.ToTable("PayablePayments", null, t =>
                         {
+                            t.HasCheckConstraint("CK_PayablePayments_Adjustments", "\"Interest\" >= 0 AND \"Penalty\" >= 0 AND \"Discount\" >= 0 AND \"Interest\" + \"Penalty\" <= \"Amount\"\nAND \"Amount\" - \"Interest\" - \"Penalty\" + \"Discount\" > 0");
+
                             t.HasCheckConstraint("CK_PayablePayments_Amount", "\"Amount\" > 0");
 
                             t.HasCheckConstraint("CK_PayablePayments_Method", "\"Method\" IN (1, 2, 3, 4)");
@@ -965,6 +1049,9 @@ namespace Wscd.Data.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsPaidAtCheckout")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
@@ -975,6 +1062,13 @@ namespace Wscd.Data.Migrations
                     b.Property<DateOnly>("PurchaseDate")
                         .HasColumnType("date")
                         .HasColumnName("PurchaseDate");
+
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateOnly?>("ReversedDate")
+                        .HasColumnType("date");
 
                     b.Property<int>("SupplierId")
                         .HasColumnType("integer")
@@ -1005,6 +1099,10 @@ namespace Wscd.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal?>("MarginAtReceipt")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("IDOrganization");
@@ -1019,6 +1117,13 @@ namespace Wscd.Data.Migrations
 
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
+
+                    b.Property<decimal?>("SalePriceAtReceipt")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<Guid?>("StockRevisionAtReceipt")
+                        .HasColumnType("uuid");
 
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(12, 2)
@@ -1056,6 +1161,10 @@ namespace Wscd.Data.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
+                    b.Property<decimal>("DocumentDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<bool>("IsCompleted")
                         .HasColumnType("boolean");
 
@@ -1082,7 +1191,10 @@ namespace Wscd.Data.Migrations
 
                     b.HasIndex("OrganizationId", "SellerId");
 
-                    b.ToTable("Quotations", (string)null);
+                    b.ToTable("Quotations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Quotations_DocumentDiscount", "\"DocumentDiscountPercent\" BETWEEN 0 AND 100");
+                        });
                 });
 
             modelBuilder.Entity("Wscd.Domain.Quotations.QuotationItem", b =>
@@ -1195,12 +1307,68 @@ namespace Wscd.Data.Migrations
 
                     b.HasIndex("OrganizationId", "DueDate");
 
-                    b.HasIndex("OrganizationId", "SaleId")
-                        .IsUnique();
+                    b.HasIndex("OrganizationId", "SaleId");
 
                     b.ToTable("AccountsReceivable", null, t =>
                         {
                             t.HasCheckConstraint("CK_AccountsReceivable_Balance", "\"Amount\" > 0 AND \"Balance\" BETWEEN 0 AND \"Amount\"");
+                        });
+                });
+
+            modelBuilder.Entity("Wscd.Domain.Sales.CashEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ID");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("CashAccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("IDCashAccount");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("Document")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<bool>("IsExpense")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("IDOrganization");
+
+                    b.Property<int?>("PurchaseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("IDPurchase");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "CashAccountId");
+
+                    b.HasIndex("OrganizationId", "OccurredAtUtc");
+
+                    b.HasIndex("OrganizationId", "PurchaseId")
+                        .IsUnique();
+
+                    b.ToTable("CashEntries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CashEntries_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_CashEntries_Method", "\"Method\" IN (1, 2, 3, 4)");
                         });
                 });
 
@@ -1212,6 +1380,13 @@ namespace Wscd.Data.Migrations
                         .HasColumnName("ID");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CancellationCashAccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("IDCancellationCashAccount");
+
+                    b.Property<int?>("CancellationMethod")
+                        .HasColumnType("integer");
 
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(240)
@@ -1234,6 +1409,10 @@ namespace Wscd.Data.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
+                    b.Property<decimal>("DocumentDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
@@ -1255,6 +1434,8 @@ namespace Wscd.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OrganizationId", "CancellationCashAccountId");
+
                     b.HasIndex("OrganizationId", "CustomerId");
 
                     b.HasIndex("OrganizationId", "Date");
@@ -1267,6 +1448,10 @@ namespace Wscd.Data.Migrations
                     b.ToTable("Sales", null, t =>
                         {
                             t.HasCheckConstraint("CK_Sales_Cancellation", "(\"CancelledAtUtc\" IS NULL AND \"CancellationReason\" IS NULL AND \"CancelledByUserId\" IS NULL)\nOR (\"CancelledAtUtc\" IS NOT NULL AND \"CompletedAtUtc\" IS NOT NULL\n    AND \"CancellationReason\" IS NOT NULL AND \"CancelledByUserId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Sales_CancellationRefund", "(\"IDCancellationCashAccount\" IS NULL AND \"CancellationMethod\" IS NULL)\nOR (\"CancelledAtUtc\" IS NOT NULL AND \"IDCancellationCashAccount\" IS NOT NULL\n    AND \"CancellationMethod\" IS NOT NULL AND \"CancellationMethod\" IN (1, 2, 3, 4))");
+
+                            t.HasCheckConstraint("CK_Sales_DocumentDiscount", "\"DocumentDiscountPercent\" BETWEEN 0 AND 100");
                         });
                 });
 
@@ -1357,12 +1542,24 @@ namespace Wscd.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("IDCashAccount");
 
+                    b.Property<decimal>("Discount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("Interest")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
                     b.Property<int>("Method")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("IDOrganization");
+
+                    b.Property<decimal>("Penalty")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
 
                     b.Property<DateTimeOffset>("ReceivedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1392,6 +1589,8 @@ namespace Wscd.Data.Migrations
 
                     b.ToTable("SalePayments", null, t =>
                         {
+                            t.HasCheckConstraint("CK_SalePayments_Adjustments", "\"Interest\" >= 0 AND \"Penalty\" >= 0 AND \"Discount\" >= 0 AND \"Interest\" + \"Penalty\" <= \"Amount\"\nAND \"Amount\" - \"Interest\" - \"Penalty\" + \"Discount\" > 0");
+
                             t.HasCheckConstraint("CK_SalePayments_Amount", "\"Amount\" > 0");
 
                             t.HasCheckConstraint("CK_SalePayments_Method", "\"Method\" IN (1, 2, 3, 4)");
@@ -1552,6 +1751,14 @@ namespace Wscd.Data.Migrations
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Wscd.Domain.Organizations.OperationProfile", "OperationProfile")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "OperationProfileId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("OperationProfile");
                 });
 
             modelBuilder.Entity("Wscd.Domain.Catalogs.Bank", b =>
@@ -1678,6 +1885,15 @@ namespace Wscd.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("Wscd.Domain.Organizations.OperationProfile", b =>
+                {
+                    b.HasOne("Wscd.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Wscd.Domain.Organizations.Organization", b =>
@@ -1832,14 +2048,34 @@ namespace Wscd.Data.Migrations
                         .IsRequired();
 
                     b.HasOne("Wscd.Domain.Sales.Sale", "Sale")
-                        .WithOne("Receivable")
-                        .HasForeignKey("Wscd.Domain.Sales.AccountReceivable", "OrganizationId", "SaleId")
-                        .HasPrincipalKey("Wscd.Domain.Sales.Sale", "OrganizationId", "Id")
+                        .WithMany("Receivables")
+                        .HasForeignKey("OrganizationId", "SaleId")
+                        .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Customer");
 
                     b.Navigation("Sale");
+                });
+
+            modelBuilder.Entity("Wscd.Domain.Sales.CashEntry", b =>
+                {
+                    b.HasOne("Wscd.Domain.Catalogs.CashAccount", "CashAccount")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "CashAccountId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Wscd.Domain.Purchases.Purchase", "Purchase")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "PurchaseId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CashAccount");
+
+                    b.Navigation("Purchase");
                 });
 
             modelBuilder.Entity("Wscd.Domain.Sales.Sale", b =>
@@ -1849,6 +2085,12 @@ namespace Wscd.Data.Migrations
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Wscd.Domain.Catalogs.CashAccount", "CancellationCashAccount")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "CancellationCashAccountId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Wscd.Domain.Catalogs.Customer", "Customer")
                         .WithMany()
@@ -1869,6 +2111,8 @@ namespace Wscd.Data.Migrations
                         .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("CancellationCashAccount");
 
                     b.Navigation("Customer");
 
@@ -1987,7 +2231,7 @@ namespace Wscd.Data.Migrations
 
                     b.Navigation("Payments");
 
-                    b.Navigation("Receivable");
+                    b.Navigation("Receivables");
 
                     b.Navigation("Returns");
                 });

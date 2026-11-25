@@ -3,7 +3,6 @@
 @using Wscd.Web.Pages
 @model Wscd.Services.Sales.SalePaymentInput
 @{
-    var balance = (string)ViewData["Balance"]!;
     var accounts = (IEnumerable<SelectListItem>)ViewData["CashAccounts"]!;
 }
 <input type="hidden" name="expectedRevision" value="@ViewData["Revision"]" />
@@ -20,4 +19,7 @@
         <option value="">Selecione</option>
     </select>
 </div>
-<div><label asp-for="Amount" class="block text-sm">@(ViewData["AmountLabel"] ?? "Valor recebido (R$)")</label><input asp-for="Amount" type="number" inputmode="decimal" min="0.01" max="@balance" step="0.01" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+<div><label asp-for="Amount" class="block text-sm">@(ViewData["AmountLabel"] ?? "Valor recebido (R$)")</label><input asp-for="Amount" type="number" inputmode="decimal" min="0.01" step="0.01" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+<div><label asp-for="Interest" class="block text-sm">Juros incluídos (R$)</label><input asp-for="Interest" type="number" min="0" step="0.01" class="mt-1 w-full rounded border px-3 py-2" /></div>
+<div><label asp-for="Penalty" class="block text-sm">Multa incluída (R$)</label><input asp-for="Penalty" type="number" min="0" step="0.01" class="mt-1 w-full rounded border px-3 py-2" /></div>
+<div><label asp-for="Discount" class="block text-sm">Desconto concedido (R$)</label><input asp-for="Discount" type="number" min="0" step="0.01" class="mt-1 w-full rounded border px-3 py-2" /></div>

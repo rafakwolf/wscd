@@ -1,0 +1,23 @@
+@page "/configuracoes"
+@model Wscd.Web.Pages.Admin.SettingsModel
+@{ ViewData["Title"] = "Configurações da empresa"; }
+
+<section class="rounded-lg bg-white p-6 shadow-sm">
+    <h1 class="text-2xl font-semibold">Configurações da empresa</h1>
+    @if (TempData["StatusMessage"] is string status)
+    {
+        <p role="status" class="mt-3 rounded bg-green-50 p-3 text-green-800">@status</p>
+    }
+    <form method="post" class="mt-5 grid gap-4 sm:grid-cols-2">
+        <div asp-validation-summary="All" class="text-red-700 sm:col-span-2"></div>
+        <div><label asp-for="Input.Name" class="block text-sm">Nome da organização</label><input asp-for="Input.Name" required class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Input.LegalName" class="block text-sm">Razão social</label><input asp-for="Input.LegalName" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Input.TaxNumber" class="block text-sm">CPF ou CNPJ</label><input asp-for="Input.TaxNumber" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Input.Address" class="block text-sm">Endereço</label><input asp-for="Input.Address" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Input.Phone" class="block text-sm">Telefone</label><input asp-for="Input.Phone" type="tel" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Input.Email" class="block text-sm">E-mail</label><input asp-for="Input.Email" type="email" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <div><label asp-for="Input.MinimumCustomerAge" class="block text-sm">Idade mínima de clientes pessoa física (0 desativa)</label><input asp-for="Input.MinimumCustomerAge" min="0" max="120" class="mt-1 w-full rounded border px-3 py-2" /></div>
+        <label class="flex items-center gap-2"><input asp-for="Input.EnforceCreditLimit" /> Exigir limite disponível no crediário</label>
+        <div><button class="rounded bg-slate-900 px-4 py-2 text-white">Salvar configurações</button></div>
+    </form>
+</section>

@@ -12,7 +12,21 @@
             <h1 class="text-2xl font-semibold">Perdas de estoque</h1>
             <p class="mt-1 text-sm text-slate-600">Cada lançamento registra o motivo e o custo, e baixa a quantidade do estoque.</p>
         </div>
-        <a asp-page="./Create" asp-all-route-data="Model.ListFilters" class="rounded bg-slate-900 px-4 py-2 text-white">Nova perda</a>
+        <div class="flex flex-wrap gap-2 print:hidden">
+            @if (Model.ReportMode)
+            {
+                <a asp-page="./Index" asp-all-route-data="Model.ListFilters" class="rounded border px-4 py-2">Voltar à listagem</a>
+                @if (Model.Items.Count > 0)
+                {
+                    <button type="button" onclick="window.print()" class="rounded border px-4 py-2">Imprimir / Salvar PDF</button>
+                }
+            }
+            else
+            {
+                <a asp-page-handler="Print" asp-all-route-data="Model.ListFilters" class="rounded border px-4 py-2">Relatório de perdas</a>
+                <a asp-page="./Create" asp-all-route-data="Model.ListFilters" class="rounded bg-slate-900 px-4 py-2 text-white">Nova perda</a>
+            }
+        </div>
     </div>
 
     @if (Model.StatusMessage is not null)
@@ -20,21 +34,27 @@
         <p class="mt-4 rounded bg-green-50 p-3 text-sm text-green-800">@Model.StatusMessage</p>
     }
 
-    <form method="get" class="mt-5 grid gap-3 sm:grid-cols-3">
+    <form method="get" class="mt-5 grid gap-3 sm:grid-cols-3 print:hidden">
+        @if (Model.ReportMode) { <input type="hidden" name="handler" value="Print" /> }
         <div><label asp-for="From" class="block text-sm">De</label><input asp-for="From" type="date" class="mt-1 w-full rounded border px-3 py-2" /></div>
         <div><label asp-for="To" class="block text-sm">Até</label><input asp-for="To" type="date" class="mt-1 w-full rounded border px-3 py-2" /></div>
         <div class="flex items-end gap-2"><button class="rounded border px-4 py-2">Filtrar</button><a asp-page="./Index" class="px-2 py-2 text-slate-600 underline">Limpar</a></div>
     </form>
 
-    <div class="mt-5 overflow-x-auto">
+    <p class="mt-4 hidden text-sm print:block">Período: @(Model.From?.ToString("dd/MM/yyyy") ?? "sem início") a @(Model.To?.ToString("dd/MM/yyyy") ?? "sem fim")</p>
+    <div class="mt-5 overflow-x-auto print:overflow-visible">
         <table class="w-full text-left text-sm">
-            <thead><tr class="border-b text-slate-600"><th class="py-2">Data</th><th>Produto</th><th>Motivo</th><th>Quantidade</th><th>Custo unitário</th><th>Observações</th></tr></thead>
+            <thead><tr class="border-b text-slate-600"><th class="py-2">Data</th><th>Produto</th><th>Motivo</th><th>Quantidade</th><th>Custo unitário</th><th>Custo total</th><th>Observações</th></tr></thead>
             <tbody>
             @foreach (var item in Model.Items)
             {
-                <tr class="border-b last:border-0"><td class="py-2">@item.LossDate.ToString("dd/MM/yyyy")</td><td>@item.ProductName</td><td>@IndexModel.ReasonLabel(item.Reason)</td><td>@item.Quantity</td><td>R$ @item.UnitCost.ToString("N2", ptBr)</td><td>@item.Notes</td></tr>
+                <tr class="border-b last:border-0"><td class="py-2">@item.LossDate.ToString("dd/MM/yyyy")</td><td>@item.ProductName</td><td>@IndexModel.ReasonLabel(item.Reason)</td><td>@item.Quantity</td><td>@item.UnitCost.ToString("C", ptBr)</td><td>@((item.Quantity * item.UnitCost).ToString("C", ptBr))</td><td>@item.Notes</td></tr>
             }
             </tbody>
+            @if (Model.Items.Count > 0)
+            {
+                <tfoot><tr class="border-t font-semibold"><th scope="row" colspan="5" class="py-2">Custo das perdas</th><td>@Model.Items.Sum(item => item.Quantity * item.UnitCost).ToString("C", ptBr)</td><td></td></tr></tfoot>
+            }
         </table>
         @if (Model.Items.Count == 0) { <p class="py-6 text-center text-sm text-slate-500">Nenhuma perda encontrada.</p> }
     </div>

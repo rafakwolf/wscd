@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Wscd.Data.Inventory;
 using Wscd.Domain.Purchases;
+using Wscd.Domain.Sales;
 using Wscd.Services.Purchases;
+using Wscd.Services.Sales;
 
 namespace Wscd.Data.Purchases;
 
@@ -15,7 +18,7 @@ public sealed class PurchaseStore(WscdDbContext db) : IPurchaseStore
         var query = db.Purchases.AsNoTracking();
         if (completed is bool isCompleted)
         {
-            query = query.Where(purchase => purchase.IsCompleted == isCompleted);
+            query = query.Where(purchase => purchase.IsCompleted == isCompleted && purchase.ReversedDate == null);
         }
         if (from is DateOnly start)
         {
@@ -39,7 +42,8 @@ public sealed class PurchaseStore(WscdDbContext db) : IPurchaseStore
                 purchase.PurchaseDate,
                 purchase.Supplier.Name,
                 purchase.Total,
-                purchase.IsCompleted))
+                purchase.IsCompleted,
+                purchase.ReversedDate))
             .ToListAsync();
     }
 
@@ -49,6 +53,14 @@ public sealed class PurchaseStore(WscdDbContext db) : IPurchaseStore
             .Include(purchase => purchase.Items)
                 .ThenInclude(item => item.Product)
             .SingleOrDefaultAsync(purchase => purchase.Id == id);
+
+    public async Task<IReadOnlyList<PurchaseReceiptRow>> ListReceiptRowsAsync(IReadOnlyList<int> purchaseIds) =>
+        purchaseIds.Count == 0 ? [] : await db.PurchaseItems.AsNoTracking()
+            .Where(item => purchaseIds.Contains(item.PurchaseId) && item.Purchase.IsCompleted && item.Purchase.ReversedDate == null)
+            .OrderByDescending(item => item.Purchase.PurchaseDate).ThenByDescending(item => item.PurchaseId).ThenBy(item => item.Product.Name)
+            .Select(item => new PurchaseReceiptRow(item.PurchaseId, item.Purchase.PurchaseDate, item.Purchase.Supplier.Name,
+                item.Product.Name, item.Product.Barcode, item.Quantity, item.UnitCost, item.MarginAtReceipt, item.SalePriceAtReceipt))
+            .ToListAsync();
 
     public async Task<bool> SaveDraftAsync(Purchase purchase)
     {
@@ -152,27 +164,32 @@ public sealed class PurchaseStore(WscdDbContext db) : IPurchaseStore
         }
     }
 
-    public async Task<bool> CompleteAsync(int id, DateOnly dueDate, DateOnly receivedDate, IReadOnlyList<ProductReceipt> receipts)
+    public async Task<bool> CompleteAsync(int id, DateOnly? expectedDueDate, DateOnly receivedDate,
+        IReadOnlyList<ProductReceipt> receipts, IReadOnlyList<Installment> installments, SalePaymentInput? payment)
     {
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
             var completed = await db.Purchases
-                .Where(item => item.Id == id && !item.IsCompleted && item.DueDate == dueDate)
+                .Where(item => item.Id == id && !item.IsCompleted && item.DueDate == expectedDueDate)
                 .ExecuteUpdateAsync(update => update
                     .SetProperty(item => item.IsCompleted, true)
-                    .SetProperty(item => item.CompletedDate, receivedDate));
+                    .SetProperty(item => item.CompletedDate, receivedDate)
+                    .SetProperty(item => item.IsPaidAtCheckout, payment != null));
             if (completed != 1)
             {
                 return false;
             }
 
-            var purchase = await db.Purchases.AsNoTracking()
+            var purchase = await db.Purchases
                 .Include(item => item.Items)
                 .SingleAsync(item => item.Id == id);
-            if (purchase.Items.Count == 0 || purchase.Total <= 0 || !ReceiptsMatch(purchase.Items, receipts))
+            if (purchase.Items.Count == 0 || purchase.Total <= 0 || !ReceiptsMatch(purchase.Items, receipts) ||
+                (payment is null ? installments.Sum(item => item.Amount) != purchase.Total :
+                    payment.Amount != purchase.Total || !await db.LockActiveCashAccountAsync(purchase.OrganizationId, payment.CashAccountId)))
             {
                 await transaction.RollbackAsync();
+                db.ChangeTracker.Clear();
                 return false;
             }
 
@@ -180,11 +197,13 @@ public sealed class PurchaseStore(WscdDbContext db) : IPurchaseStore
             {
                 var updated = await db.Products
                     .Where(product => product.Id == receipt.ProductId &&
-                        product.MarginPercent == receipt.MarginPercent &&
+                        product.MarginPercent == receipt.PreviousMarginPercent &&
+                        product.SalePrice == receipt.PreviousSalePrice &&
                         product.Stock <= int.MaxValue - receipt.Quantity)
                     .ExecuteUpdateAsync(update => update
                         .SetProperty(product => product.Stock, product => product.Stock + receipt.Quantity)
                         .SetProperty(product => product.Cost, receipt.UnitCost)
+                        .SetProperty(product => product.MarginPercent, receipt.MarginPercent)
                         .SetProperty(product => product.SalePrice, receipt.SalePrice)
                         .SetProperty(product => product.SupplierId, purchase.SupplierId)
                         .SetProperty(product => product.QuantityReceived, receipt.Quantity)
@@ -195,27 +214,97 @@ public sealed class PurchaseStore(WscdDbContext db) : IPurchaseStore
                     db.ChangeTracker.Clear();
                     return false;
                 }
+
+                var line = purchase.Items.Single(item => item.ProductId == receipt.ProductId);
+                line.StockRevisionAtReceipt = await db.Products.Where(product => product.Id == receipt.ProductId)
+                    .Select(product => product.StockWithdrawalRevision).SingleAsync();
+                line.MarginAtReceipt = receipt.MarginPercent;
+                line.SalePriceAtReceipt = receipt.SalePrice;
+                if (receipt.SalePrice != receipt.PreviousSalePrice)
+                {
+                    await PromotionStore.SyncPriceWithinTransactionAsync(db, receipt.ProductId, receipt.SalePrice);
+                }
             }
 
-            db.AccountsPayable.Add(new AccountPayable
+            foreach (var installment in installments)
             {
-                OrganizationId = purchase.OrganizationId,
-                PurchaseId = purchase.Id,
-                SupplierId = purchase.SupplierId,
-                CreatedDate = receivedDate <= dueDate ? receivedDate : purchase.PurchaseDate,
-                DueDate = dueDate,
-                Amount = purchase.Total,
-                Balance = purchase.Total
-            });
+                db.AccountsPayable.Add(new AccountPayable
+                {
+                    OrganizationId = purchase.OrganizationId,
+                    PurchaseId = purchase.Id,
+                    SupplierId = purchase.SupplierId,
+                    CreatedDate = receivedDate <= installment.DueDate ? receivedDate : purchase.PurchaseDate,
+                    DueDate = installment.DueDate,
+                    Amount = installment.Amount,
+                    Balance = installment.Amount,
+                    Revision = Guid.NewGuid()
+                });
+            }
+            if (payment is not null)
+            {
+                purchase.DueDate = null;
+                db.CashEntries.Add(new CashEntry
+                {
+                    Id = Guid.NewGuid(), OrganizationId = purchase.OrganizationId, PurchaseId = id,
+                    CashAccountId = payment.CashAccountId, Method = payment.Method, Amount = payment.Amount,
+                    OccurredAtUtc = DateTimeOffset.UtcNow, IsExpense = true, Description = "Pagamento à vista"
+                });
+            }
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
             return true;
         }
-        catch (DbUpdateException)
+        catch (Exception exception) when (FinancePersistence.IsWriteConflict(exception))
         {
             await transaction.RollbackAsync();
             db.ChangeTracker.Clear();
+            return false;
+        }
+    }
+
+    public async Task<bool> ReverseAsync(int id, DateOnly date, string reason)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        try
+        {
+            var reversed = await db.Purchases
+                .Where(purchase => purchase.Id == id && purchase.IsCompleted && !purchase.IsPaidAtCheckout &&
+                    purchase.ReversedDate == null && purchase.Items.Any() &&
+                    !purchase.Items.Any(line => line.StockRevisionAtReceipt == null))
+                .ExecuteUpdateAsync(update => update.SetProperty(purchase => purchase.ReversedDate, date)
+                    .SetProperty(purchase => purchase.ReversalReason, reason));
+            if (reversed != 1)
+            {
+                return false;
+            }
+
+            var payables = db.AccountsPayable.Where(account => account.PurchaseId == id);
+            if (await payables.AnyAsync(account => account.Payments.Any() || account.Balance != account.Amount))
+            {
+                return false;
+            }
+            await payables.ExecuteUpdateAsync(update => update.SetProperty(account => account.CancelledDate, date)
+                .SetProperty(account => account.Balance, 0m).SetProperty(account => account.Revision, Guid.NewGuid()));
+
+            var lines = await db.PurchaseItems.Where(line => line.PurchaseId == id).OrderBy(line => line.ProductId).ToListAsync();
+            foreach (var line in lines)
+            {
+                var updated = await db.Products
+                    .Where(product => product.Id == line.ProductId && product.Stock >= line.Quantity &&
+                        product.StockWithdrawalRevision == line.StockRevisionAtReceipt)
+                    .ExecuteUpdateAsync(update => update.SetProperty(product => product.Stock, product => product.Stock - line.Quantity));
+                if (updated != 1)
+                {
+                    return false;
+                }
+            }
+
+            await transaction.CommitAsync();
+            return true;
+        }
+        catch (Exception exception) when (FinancePersistence.IsWriteConflict(exception))
+        {
             return false;
         }
     }

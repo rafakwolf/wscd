@@ -48,10 +48,7 @@ public sealed class PromotionService(
         }
 
         discountPercent = decimal.Round(discountPercent, 2, MidpointRounding.AwayFromZero);
-        var promotionPrice = decimal.Round(
-            product.SalePrice * (100 - discountPercent) / 100,
-            2,
-            MidpointRounding.AwayFromZero);
+        var promotionPrice = DiscountedPrice(product.SalePrice, discountPercent);
         if (promotionPrice <= 0 || promotionPrice >= product.SalePrice)
         {
             return new PromotionResult(false, "InvalidDiscount");
@@ -78,6 +75,32 @@ public sealed class PromotionService(
             ? new PromotionResult(true)
             : new PromotionResult(false, "PromotionNotFound");
 
+    public async Task<int?> AddBatchAsync(int? groupId, int? supplierId, decimal discountPercent, DateOnly startDate, DateOnly endDate)
+    {
+        if (currentOrganization.OrganizationId is null || (groupId is null) == (supplierId is null) ||
+            groupId is <= 0 || supplierId is <= 0 || discountPercent is <= 0 or >= 100 ||
+            decimal.Round(discountPercent, 2) != discountPercent || startDate == default || endDate < startDate)
+        {
+            return null;
+        }
+
+        var candidates = (await products.ListAsync(null))
+            .Where(product => (groupId.HasValue ? product.ProductGroupId == groupId : product.SupplierId == supplierId) &&
+                product.SalePrice > 0)
+            .Select(product => new Promotion
+            {
+                ProductId = product.Id, RegularPrice = product.SalePrice, DiscountPercent = discountPercent,
+                PromotionPrice = DiscountedPrice(product.SalePrice, discountPercent),
+                StartDate = startDate, EndDate = endDate
+            })
+            .Where(promotion => promotion.PromotionPrice > 0 && promotion.PromotionPrice < promotion.RegularPrice)
+            .ToArray();
+        return await store.AddBatchAsync(candidates);
+    }
+
+    public static decimal DiscountedPrice(decimal price, decimal discountPercent) =>
+        decimal.Round(price * (100 - discountPercent) / 100, 2, MidpointRounding.AwayFromZero);
+
     /// <summary>
     /// Recalcula ou remove a promoção de um produto quando o preço regular é alterado.
     /// </summary>
@@ -94,10 +117,7 @@ public sealed class PromotionService(
             return;
         }
 
-        var recalculated = decimal.Round(
-            newSalePrice * (100 - promotion.DiscountPercent) / 100,
-            2,
-            MidpointRounding.AwayFromZero);
+        var recalculated = DiscountedPrice(newSalePrice, promotion.DiscountPercent);
         if (recalculated <= 0 || recalculated >= newSalePrice)
         {
             await store.DeleteAsync(promotion.Id);

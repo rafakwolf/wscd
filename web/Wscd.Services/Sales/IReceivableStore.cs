@@ -7,7 +7,7 @@ public interface IReceivableStore
     Task<IReadOnlyList<ReceivableSummary>> ListAsync(string? customer, DateOnly? from, DateOnly? to,
         TitleStatus? status, DateOnly today);
     Task<AccountReceivable?> FindAsync(int id);
-    Task<bool> CreateAsync(AccountReceivable account);
+    Task<bool> CreateAsync(IReadOnlyList<AccountReceivable> accounts);
     Task<bool> UpdateManualAsync(AccountReceivable account, Guid expectedRevision);
     Task<bool> DeleteManualAsync(int id, Guid expectedRevision);
     Task<TitleSettlement> ReceiveAsync(AccountReceivable account, SalePayment payment);

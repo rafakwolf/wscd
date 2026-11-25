@@ -21,6 +21,8 @@ public sealed class EditModel(
     [BindProperty] public List<SalePaymentInput> Payments { get; set; } = [];
     [BindProperty] public bool ReceiveNow { get; set; } = true;
     [BindProperty] public DateOnly? CreditDueDate { get; set; }
+    [BindProperty] public int CreditInstallments { get; set; } = 1;
+    [BindProperty] public int CreditIntervalDays { get; set; } = 30;
 
     public Sale? Current { get; private set; }
     public bool CanEdit => Current is { IsCompleted: false, QuotationId: null };
@@ -55,6 +57,10 @@ public sealed class EditModel(
     public Task<IActionResult> OnPostRemoveItemAsync(int itemId, Guid revision) => ChangeItemsAsync(
         id => sales.RemoveItemAsync(id, itemId, revision), "Produto removido.", "Não foi possível remover o produto desta venda.");
 
+    public Task<IActionResult> OnPostDocumentDiscountAsync(decimal? percent, Guid revision) => ChangeItemsAsync(
+        id => percent.HasValue ? sales.SetDocumentDiscountAsync(id, percent.Value, revision) : Task.FromResult(false),
+        "Desconto total atualizado.", "Informe um desconto de 0% a 100% com até duas casas decimais.");
+
     public Task<IActionResult> OnPostSetCommissionAsync(int itemId, decimal? commissionPercent, Guid revision) => ChangeItemsAsync(
         id => commissionPercent is decimal percent ? sales.SetItemCommissionAsync(id, itemId, percent, revision) : Task.FromResult(false),
         "Comissão do item atualizada.", "Não foi possível salvar a comissão. Informe um percentual de 0 a 100 com até duas casas decimais.");
@@ -74,7 +80,8 @@ public sealed class EditModel(
             return await ShowErrorAsync("Informe o vencimento para concluir a venda integralmente no crediário.");
         }
 
-        var result = await sales.CheckoutAsync(id, ReceiveNow ? Payments : [], revision, CreditDueDate);
+        var result = await sales.CheckoutAsync(id, ReceiveNow ? Payments : [], revision, CreditDueDate,
+            CreditInstallments, CreditIntervalDays);
         return result == SaleCheckout.Completed
             ? Saved(id, CreditDueDate.HasValue
                 ? "Venda concluída. O saldo foi lançado em Contas a receber."
@@ -87,6 +94,8 @@ public sealed class EditModel(
                 SaleCheckout.InvalidPayments => "Informe um meio, uma conta caixa e um valor positivo com até duas casas decimais em cada recebimento.",
                 SaleCheckout.PaymentTotalMismatch => "Os recebimentos não podem ultrapassar o total. Se restar saldo, informe o vencimento do crediário.",
                 SaleCheckout.InvalidDueDate => "Informe um vencimento igual ou posterior à data da venda, apenas quando houver saldo no crediário.",
+                SaleCheckout.InvalidInstallments => "Confira a quantidade, o intervalo e o valor mínimo das parcelas.",
+                SaleCheckout.CreditLimitExceeded => "O saldo em aberto somado a esta venda ultrapassa o limite de crédito do cliente.",
                 SaleCheckout.InvalidSale => "A venda precisa estar em rascunho, incluir produtos e ter um total positivo dentro do limite permitido.",
                 _ => "A venda mudou desde a última consulta. Confira o total atualizado e tente novamente."
             });

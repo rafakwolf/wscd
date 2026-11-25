@@ -2,8 +2,7 @@
 @using Microsoft.AspNetCore.Mvc.Rendering
 @model Wscd.Web.Pages.Receivables.DetailsModel
 @{
-    ViewData["Balance"] = Model.Account!.Balance.ToString(CultureInfo.InvariantCulture);
-    ViewData["Revision"] = Model.Account.Revision;
+    ViewData["Revision"] = Model.Account!.Revision;
     ViewData["CashAccounts"] = Model.CashAccounts.Select(account =>
         new SelectListItem(account.Name, account.Id.ToString(CultureInfo.InvariantCulture))).ToArray();
 }

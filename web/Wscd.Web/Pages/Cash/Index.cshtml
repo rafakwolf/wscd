@@ -15,12 +15,17 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 print:hidden">
             <a asp-page="/Catalogs/CashAccounts/Index" class="rounded border px-4 py-2">Gerenciar contas caixa</a>
+            <a asp-page="./Create" class="rounded bg-slate-900 px-4 py-2 text-white">Novo lançamento</a>
             @if (Model.Report is { Movements.Count: > 0 })
             {
                 <button type="button" onclick="window.print()" class="rounded border px-4 py-2">Imprimir / Salvar PDF</button>
             }
         </div>
     </div>
+    @if (TempData["StatusMessage"] is string status)
+    {
+        <p role="status" class="mt-3 rounded bg-green-50 p-3 text-green-800">@status</p>
+    }
 
     <form method="get" class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-6 print:hidden">
         <div>
@@ -81,7 +86,15 @@
                                 <td>@movement.CashAccountName</td>
                                 <td>@PaymentLabels.For(movement.Method)</td>
                                 <td>
-                                    @if (movement.IsSaleReturn)
+                                @if (movement.PurchaseId is int purchaseId)
+                                {
+                                    <a asp-page="/Purchases/Edit" asp-route-id="@purchaseId" class="underline">Compra nº @purchaseId</a>
+                                }
+                                else if (movement.DirectExpense.HasValue)
+                                {
+                                    <span>Lançamento avulso</span>
+                                }
+                                else if (movement.IsSaleReturn)
                                     {
                                         <a asp-page="/Sales/Edit" asp-route-id="@movement.SaleId" class="underline">Devolução da venda nº @movement.SaleId</a>
                                     }

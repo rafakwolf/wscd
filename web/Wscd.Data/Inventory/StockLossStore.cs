@@ -47,7 +47,8 @@ public sealed class StockLossStore(WscdDbContext db) : IStockLossStore
                     product.Stock >= loss.Quantity &&
                     product.Cost == loss.UnitCost)
                 .ExecuteUpdateAsync(update => update
-                    .SetProperty(product => product.Stock, product => product.Stock - loss.Quantity));
+                    .SetProperty(product => product.Stock, product => product.Stock - loss.Quantity)
+                    .SetProperty(product => product.StockWithdrawalRevision, Guid.NewGuid()));
             if (updated != 1)
             {
                 return false;

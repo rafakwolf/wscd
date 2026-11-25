@@ -59,6 +59,7 @@ public sealed class QuotationServiceTests
 
     private sealed class Promotions(Promotion promotion) : IPromotionStore
     {
+        public Task<int?> AddBatchAsync(IReadOnlyList<Promotion> promotions) => throw new NotSupportedException();
         public Task<Promotion?> FindByProductAsync(int productId) => Task.FromResult(productId == promotion.ProductId ? promotion : null);
         public Task<IReadOnlyList<PromotionSummary>> ListAsync() => throw new NotSupportedException();
         public Task<Promotion?> FindAsync(int id) => throw new NotSupportedException();

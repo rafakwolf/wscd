@@ -54,6 +54,10 @@ public sealed class EditModel(
     public Task<IActionResult> OnPostRemoveItemAsync(int itemId) => ChangeAsync(
         id => quotations.RemoveItemAsync(id, itemId), "Produto removido.", "Não foi possível remover o produto deste orçamento.");
 
+    public Task<IActionResult> OnPostDocumentDiscountAsync(decimal? percent) => ChangeAsync(
+        id => percent.HasValue ? quotations.SetDocumentDiscountAsync(id, percent.Value) : Task.FromResult(false),
+        "Desconto total atualizado.", "Informe um desconto de 0% a 100% com até duas casas decimais.");
+
     public Task<IActionResult> OnPostCompleteAsync() => ChangeAsync(
         id => quotations.SetCompletedAsync(id, true), "Orçamento concluído. Nenhum movimento de estoque ou financeiro foi lançado.",
         "Para concluir, o orçamento deve estar em rascunho e ter ao menos um produto.");

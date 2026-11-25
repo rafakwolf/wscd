@@ -1,0 +1,48 @@
+@page "/imprimir/{kind}/{id:int}"
+@using System.Globalization
+@model Wscd.Web.Pages.Documents.PrintModel
+@{
+    var document = Model.Document;
+    ViewData["Title"] = document.Title;
+    var culture = CultureInfo.GetCultureInfo("pt-BR");
+}
+
+<article class="rounded-lg bg-white p-6 shadow-sm print:shadow-none">
+    <div class="mb-5 flex flex-wrap justify-between gap-3 print:hidden">
+        <a asp-page="@document.SourcePage" asp-route-id="@document.Id" class="rounded border px-4 py-2">Voltar</a>
+        <button type="button" onclick="window.print()" class="rounded border px-4 py-2">Imprimir / Salvar PDF</button>
+    </div>
+    @if (Model.Company is { } company)
+    {
+        <p class="text-sm font-semibold">@(string.IsNullOrWhiteSpace(company.LegalName) ? company.Name : company.LegalName)</p>
+        <p class="text-sm">@string.Join(" · ", new[] { company.TaxNumber, company.Address, company.Phone, company.Email }.Where(value => !string.IsNullOrWhiteSpace(value)))</p>
+    }
+    <h1 class="mt-3 text-2xl font-semibold">@document.Title</h1>
+    <p class="mt-2 text-sm">@document.Date.ToString("dd/MM/yyyy") · @document.Status</p>
+    <p class="mt-2 text-sm">@document.PartyLabel: @document.Party</p>
+
+    <div class="mt-4 overflow-x-auto print:overflow-visible">
+        <table class="w-full text-left text-sm">
+            <thead><tr class="border-b"><th scope="col" class="py-2">Produto</th><th scope="col">Quantidade</th><th scope="col" class="text-right">Valor unitário</th><th scope="col" class="text-right">Total</th></tr></thead>
+            <tbody>
+            @foreach (var line in document.Lines)
+            {
+                <tr class="border-b"><td class="py-2">@line.Product</td><td>@line.Quantity</td><td class="text-right">@line.UnitPrice.ToString("C", culture)</td><td class="text-right">@line.Total.ToString("C", culture)</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    @if (document.Discount > 0)
+    {
+        <p class="mt-3 text-right text-sm">Desconto sobre o total: @document.Discount.ToString("0.##", culture)%</p>
+    }
+    <p class="mt-3 text-right font-semibold">Total: @document.Total.ToString("C", culture)</p>
+    @if (document.Returned > 0)
+    {
+        <p class="mt-2 text-right text-sm">Devoluções: @document.Returned.ToString("C", culture) · Total líquido: @((document.Total - document.Returned).ToString("C", culture))</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(document.Notes))
+    {
+        <p class="mt-4 whitespace-pre-wrap text-sm">@document.Notes</p>
+    }
+</article>

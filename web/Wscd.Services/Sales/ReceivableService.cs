@@ -20,18 +20,24 @@ public sealed class ReceivableService(IReceivableStore store, ICatalogService<Cu
             return null;
         }
 
-        var account = new AccountReceivable
+        if (InstallmentSchedule.Build(input.Amount, input.DueDate, input.Installments, input.IntervalDays) is not { } schedule)
+        {
+            return null;
+        }
+
+        var accounts = schedule.Select(installment => new AccountReceivable
         {
             OrganizationId = organizationId,
             CustomerId = input.PartyId,
             Description = input.Description!.Trim(),
             Document = string.IsNullOrWhiteSpace(input.Document) ? null : input.Document.Trim(),
             IssueDate = input.IssueDate,
-            DueDate = input.DueDate,
-            Amount = input.Amount,
-            Balance = input.Amount
-        };
-        return await store.CreateAsync(account) ? account.Id : null;
+            DueDate = installment.DueDate,
+            Amount = installment.Amount,
+            Balance = installment.Amount,
+            Revision = Guid.NewGuid()
+        }).ToArray();
+        return await store.CreateAsync(accounts) ? accounts[0].Id : null;
     }
 
     public async Task<bool> UpdateManualAsync(int id, ManualTitleInput input, Guid expectedRevision)
@@ -71,7 +77,7 @@ public sealed class ReceivableService(IReceivableStore store, ICatalogService<Cu
         {
             return TitleSettlement.Conflict;
         }
-        if (!payment.IsValid(account.Balance))
+        if (!payment.Settles(account.Balance, 999_999_999_999.99m))
         {
             return TitleSettlement.InvalidPayment;
         }
@@ -83,6 +89,9 @@ public sealed class ReceivableService(IReceivableStore store, ICatalogService<Cu
             CashAccountId = payment.CashAccountId,
             Method = payment.Method,
             Amount = payment.Amount,
+            Interest = payment.Interest,
+            Penalty = payment.Penalty,
+            Discount = payment.Discount,
             ReceivedAtUtc = DateTimeOffset.UtcNow
         });
     }
@@ -113,9 +122,10 @@ public sealed class ReceivableService(IReceivableStore store, ICatalogService<Cu
         }
         if (account.Sale is { Returns.Count: > 0 } sale)
         {
-            var netReceived = sale.Payments.Concat(account.Payments).Where(payment => payment.ReversedAtUtc is null)
-                .Sum(payment => payment.Amount) - sale.Returns.Sum(saleReturn => saleReturn.RefundAmount);
-            if (original.Amount > netReceived)
+            var relatedPayments = sale.Receivables.Where(title => title.Id != account.Id).SelectMany(title => title.Payments);
+            var netReceived = sale.Payments.Concat(account.Payments).Concat(relatedPayments).Where(payment => payment.ReversedAtUtc is null)
+                .Sum(payment => payment.PrincipalPaidInCash) - sale.Returns.Sum(saleReturn => saleReturn.RefundAmount);
+            if (original.PrincipalPaidInCash > netReceived)
             {
                 return TitleSettlement.RefundedSale;
             }

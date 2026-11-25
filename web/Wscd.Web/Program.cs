@@ -17,12 +17,17 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 
 builder.Services.AddWscdData(connectionString);
 builder.Services.AddScoped<IOrganizationService, OrganizationService>();
+builder.Services.AddScoped<OrganizationSettingsService>();
+builder.Services.AddScoped<OperationProfileService>();
+builder.Services.AddScoped<OperationPermissionFilter>();
 builder.Services.AddScoped(typeof(ICatalogService<>), typeof(CatalogService<>));
 builder.Services.AddScoped<IPurchaseService, PurchaseService>();
 builder.Services.AddScoped<IStockLossService, StockLossService>();
 builder.Services.AddScoped<IPromotionService, PromotionService>();
 builder.Services.AddScoped<IStockReportService, StockReportService>();
+builder.Services.AddScoped<CustomerBirthdayReportService>();
 builder.Services.AddScoped<CashReportService>();
+builder.Services.AddScoped<CashEntryService>();
 builder.Services.AddScoped<SellerCommissionService>();
 builder.Services.AddScoped<PeriodSalesReportService>();
 builder.Services.AddScoped<TitlePositionReportService>();
@@ -67,6 +72,7 @@ builder.Services.Configure<SecurityStampValidatorOptions>(options =>
 builder.Services.AddAuthorization(options => options.FallbackPolicy = options.DefaultPolicy);
 builder.Services.AddRazorPages(options =>
 {
+    options.Conventions.ConfigureFilter(new Microsoft.AspNetCore.Mvc.ServiceFilterAttribute(typeof(OperationPermissionFilter)));
     options.Conventions.AllowAnonymousToPage("/Account/Login");
     options.Conventions.AllowAnonymousToPage("/Account/AccessDenied");
     options.Conventions.AllowAnonymousToPage("/Account/Register");

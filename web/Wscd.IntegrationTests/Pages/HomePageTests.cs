@@ -32,6 +32,7 @@ public sealed class HomePageTests(WebApplicationFactory<Program> factory)
     [InlineData("/relatorios/lista-de-precos")]
     [InlineData("/relatorios/produtos-por-grupo")]
     [InlineData("/relatorios/validade-produtos")]
+    [InlineData("/relatorios/clientes-aniversariantes")]
     [InlineData("/Reports/StockMinimum")]
     [InlineData("/Admin/Users/Create")]
     public async Task AnonymousProtectedPage_RedirectsToLogin(string path)

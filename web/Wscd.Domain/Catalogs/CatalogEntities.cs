@@ -40,6 +40,7 @@ public sealed class Product : ICatalogEntity
     public decimal SalePrice { get; set; }
     public decimal? PromotionPrice { get; set; }
     public int Stock { get; set; }
+    public Guid StockWithdrawalRevision { get; set; }
     public int MinimumStock { get; set; }
     public int QuantityReceived { get; set; }
     public DateOnly? ReceivedDate { get; set; }

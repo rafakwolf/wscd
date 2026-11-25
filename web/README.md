@@ -39,7 +39,7 @@ npm run css:build --prefix web/Wscd.Web
 
 No ambiente Development, entre em uma organização de testes e acesse **Dados fictícios para testes** na página inicial. A carga garante 10 registros em cada cadastro, 10 compras, 10 orçamentos e 10 vendas (5 rascunhos e 5 concluídos de cada), 10 perdas e 10 promoções. Compras concluídas geram contas a pagar; vendas concluídas baixam estoque e lançam recebimentos fictícios nas contas caixa de demonstração. A carga pode ser repetida, não roda ao iniciar o app e não apaga dados nem cria usuários.
 
-Em **Vendas**, registre dinheiro, Pix, débito ou crédito à vista para cada valor pago. Para deixar um saldo no crediário, informe o vencimento; para deixar a venda toda a prazo, desmarque **Registrar valor recebido agora**. A venda concluída gera uma conta a receber pelo saldo, sem lançar esse valor no Caixa antes da baixa.
+Em **Vendas**, registre dinheiro, Pix, débito ou crédito à vista para cada valor pago. Para deixar um saldo no crediário, informe o primeiro vencimento, a quantidade de parcelas e o intervalo em dias; para deixar a venda toda a prazo, desmarque **Registrar valor recebido agora**. A venda concluída gera as contas a receber pelo saldo, sem lançar esse valor no Caixa antes da baixa.
 
 Em **Vendas → Vendas por período**, consulte vendas concluídas e não canceladas pela data da venda, com filtros opcionais de cliente e vendedor. O relatório separa os descontos originais, o total após descontos e as devoluções, mesmo feitas depois do período. A venda totalmente devolvida continua listada com valor líquido zero. Use **Imprimir / Salvar PDF** para levar a consulta; os totais não representam recebimentos no Caixa.
 
@@ -57,7 +57,7 @@ Abra **Relatório de baixas** para conferir pagamentos ou recebimentos de títul
 
 Para corrigir uma baixa, abra o título e selecione **Estornar** no histórico. Informe o motivo e confirme. O estorno recompõe o saldo pelo valor integral daquela baixa, preserva o lançamento original e aparece no Caixa na data em que foi registrado. Isso não cancela vendas ou compras e não movimenta dinheiro fora do ERP.
 
-Em **Caixa**, consulte entradas e saídas por conta e período, no horário de Brasília. A diferença entre entradas e saídas não é saldo da conta. A consulta pode ser impressa ou salva em PDF pelo navegador. O ERP não processa os pagamentos nem concilia repasses, taxas ou depósitos.
+Em **Caixa**, consulte entradas e saídas por conta e período, no horário de Brasília. Use **Novo lançamento** para registrar um suprimento, sangria ou outra movimentação avulsa. A diferença entre entradas e saídas não é saldo da conta. A consulta pode ser impressa ou salva em PDF pelo navegador. O ERP não processa os pagamentos nem concilia repasses, taxas ou depósitos.
 
 Na tela inicial, abra **Posição de estoque** para conferir a quantidade atual, o mínimo e a unidade de cada produto. Filtre por nome ou código de barras, grupo, fornecedor ou situação. **No mínimo ou abaixo** também inclui os produtos sem estoque que atendam ao limite cadastrado. A consulta pode ser impressa ou salva em PDF e não reconstitui quantidades históricas.
 
@@ -66,6 +66,16 @@ Na tela inicial, abra **Lista de preços** para consultar o preço de venda cada
 Abra **Produtos por grupo** e selecione um grupo para consultar código de barras, produto, fornecedor, custo, margem, preço de venda cadastrado e estoque atual. O relatório inclui produtos sem estoque e pode ser impresso ou salvo em PDF.
 
 Em **Validade de produtos**, o limite inicial é a data de hoje em Brasília. A consulta inclui as validades até essa data, inclusive, e aceita filtros combinados de unidade, grupo e fornecedor. A soma considera o custo unitário de cada produto listado, sem multiplicá-lo pelo estoque. Use **Imprimir / Salvar PDF** para exportar a consulta.
+
+Em **Clientes aniversariantes**, consulte nome, nascimento, endereço, cidade e telefone. O relatório abre no mês atual em Brasília e a busca por mês e dias considera todos os anos de nascimento. Para buscar pela data de nascimento completa, use **Nascimento por período**. Os dois filtros incluem os limites informados. Use **Imprimir / Salvar PDF** para exportar a consulta.
+
+Em **Compras**, salve o rascunho com o primeiro vencimento quando a compra for a prazo. Antes de concluir, confira custo, margem e preço de venda por item. Escolha pagar à vista em uma conta caixa ou gerar parcelas em **Contas a pagar**. O estorno de uma compra a prazo cancela títulos ainda sem baixa e recompõe as quantidades quando a trilha de estoque confirma a condição. Compras concluídas antes dessa trilha podem ser consultadas, com margem e preço históricos em branco quando não registrados.
+
+Na criação de um título manual, a quantidade de parcelas e o intervalo definem os vencimentos. Ao registrar uma baixa, informe o valor efetivamente pago ou recebido e discrimine juros, multa e desconto, quando houver. O estorno recompõe o abatimento original e lança no Caixa a contrapartida do valor efetivo.
+
+O fundador pode editar os dados da empresa, configurar a idade mínima de clientes pessoa física e ativar o bloqueio do crediário pelo limite disponível. Em **Usuários → Perfis de acesso**, pode criar perfis por operação e atribuí-los a membros. Membros sem perfil atribuído têm o acesso padrão de operador.
+
+Use os detalhes da venda, da compra ou do orçamento para imprimir o documento individual. **Orçamentos por período**, **Relatório de perdas**, **Relatório de promoções** e o detalhamento por produto no **Relatório de compras** usam a impressão do navegador. A opção **Criar em lote** de Promoções aceita um grupo ou um fornecedor e preserva promoções já cadastradas.
 
 ## Banco de dados e migrations
 

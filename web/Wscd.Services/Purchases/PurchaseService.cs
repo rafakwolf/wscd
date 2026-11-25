@@ -1,8 +1,8 @@
 using Wscd.Domain.Catalogs;
 using Wscd.Domain.Purchases;
 using Wscd.Services.Catalogs;
-using Wscd.Services.Inventory;
 using Wscd.Services.Organizations;
+using Wscd.Services.Sales;
 
 namespace Wscd.Services.Purchases;
 
@@ -10,14 +10,15 @@ public sealed class PurchaseService(
     IPurchaseStore store,
     ICatalogService<Supplier> suppliers,
     ICatalogService<Product> products,
-    ICurrentOrganization currentOrganization,
-    IPromotionStore? promotions = null) : IPurchaseService
+    ICurrentOrganization currentOrganization) : IPurchaseService
 {
     private const decimal MaxPurchaseTotal = 9_999_999_999.99m;
     public Task<IReadOnlyList<PurchaseSummary>> ListAsync(bool? completed, DateOnly? from, DateOnly? to, string? search) =>
         store.ListAsync(completed, from, to, search?.Trim());
 
     public Task<Purchase?> FindAsync(int id) => store.FindAsync(id);
+    public Task<IReadOnlyList<PurchaseReceiptRow>> ListReceiptRowsAsync(IReadOnlyList<int> purchaseIds) =>
+        store.ListReceiptRowsAsync(purchaseIds);
 
     public async Task<PurchaseOperationResult> SaveDraftAsync(
         int id,
@@ -93,21 +94,45 @@ public sealed class PurchaseService(
             : new PurchaseOperationResult(false, "PurchaseNotDraft");
     }
 
-    public async Task<PurchaseOperationResult> CompleteAsync(int id)
+    public async Task<PurchaseOperationResult> CompleteAsync(int id, PurchaseCheckoutInput? input = null)
     {
         var purchase = await store.FindAsync(id);
         if (purchase is null || purchase.IsCompleted)
         {
             return new PurchaseOperationResult(false, "PurchaseNotDraft");
         }
-        if (purchase.Items.Count == 0 || purchase.Total <= 0 || purchase.DueDate is not DateOnly dueDate)
+        if (purchase.Items.Count == 0 || purchase.Total <= 0)
         {
             return new PurchaseOperationResult(false, "PurchaseIncomplete");
         }
 
+        input ??= new PurchaseCheckoutInput();
+        SalePaymentInput? payment = null;
+        IReadOnlyList<Installment> installments = [];
+        if (input.PayNow)
+        {
+            payment = new() { CashAccountId = input.CashAccountId, Method = input.Method, Amount = purchase.Total };
+            if (!payment.IsValid(MaxPurchaseTotal))
+            {
+                return new PurchaseOperationResult(false, "InvalidPayment");
+            }
+        }
+        else
+        {
+            if (purchase.DueDate is not DateOnly dueDate ||
+                InstallmentSchedule.Build(purchase.Total, dueDate, input.Installments, input.IntervalDays) is not { } schedule)
+            {
+                return new PurchaseOperationResult(false, "InvalidInstallments");
+            }
+            installments = schedule;
+        }
+        if (input.Prices.Keys.Any(id => purchase.Items.All(item => item.Id != id)))
+        {
+            return new PurchaseOperationResult(false, "InvalidPrice");
+        }
+
         var receivedDate = BrasiliaClock.Today;
         var receipts = new List<ProductReceipt>(purchase.Items.Count);
-        var priceUpdates = new List<(int ProductId, decimal SalePrice)>();
         foreach (var item in purchase.Items)
         {
             var product = await products.FindAsync(item.ProductId);
@@ -116,28 +141,39 @@ public sealed class PurchaseService(
                 return new PurchaseOperationResult(false, "InvalidItem");
             }
 
-            // Preserve manual SalePrice when MarginPercent is 0.
-            var salePrice = product.MarginPercent > 0
-                ? decimal.Round(item.UnitCost + item.UnitCost * product.MarginPercent / 100, 2, MidpointRounding.AwayFromZero)
-                : product.SalePrice;
-            if (salePrice != product.SalePrice)
+            input.Prices.TryGetValue(item.Id, out var price);
+            var margin = price?.MarginPercent ?? product.MarginPercent;
+            if (margin is < 0 or > 999_999.99m || decimal.Round(margin, 2) != margin)
             {
-                priceUpdates.Add((product.Id, salePrice));
+                return new PurchaseOperationResult(false, "InvalidPrice");
             }
-            receipts.Add(new ProductReceipt(item.ProductId, item.Quantity, item.UnitCost, product.MarginPercent, salePrice));
+
+            var salePrice = price?.SalePrice ?? (margin > 0
+                ? decimal.Round(item.UnitCost + item.UnitCost * margin / 100, 2, MidpointRounding.AwayFromZero)
+                : product.SalePrice);
+            if (salePrice is < 0 or > MaxPurchaseTotal || decimal.Round(salePrice, 2) != salePrice)
+            {
+                return new PurchaseOperationResult(false, "InvalidPrice");
+            }
+
+            receipts.Add(new ProductReceipt(item.ProductId, item.Quantity, item.UnitCost, margin, salePrice,
+                product.MarginPercent, product.SalePrice));
         }
 
-        if (!await store.CompleteAsync(id, dueDate, receivedDate, receipts))
+        if (!await store.CompleteAsync(id, purchase.DueDate, receivedDate, receipts, installments, payment))
         {
-            return new PurchaseOperationResult(false, "PurchaseNotDraft");
-        }
-
-        foreach (var (productId, salePrice) in priceUpdates)
-        {
-            await PromotionService.SyncRegularPriceAsync(promotions, productId, salePrice);
+            return new PurchaseOperationResult(false, "CheckoutConflict");
         }
 
         return new PurchaseOperationResult(true);
+    }
+
+    public async Task<PurchaseOperationResult> ReverseAsync(int id, string? reason)
+    {
+        var normalized = reason?.Trim();
+        return normalized is { Length: > 0 and <= 240 } && await store.ReverseAsync(id, BrasiliaClock.Today, normalized)
+            ? new PurchaseOperationResult(true)
+            : new PurchaseOperationResult(false, "CannotReverse");
     }
 
     public async Task<PurchaseOperationResult> DeleteDraftAsync(int id) =>

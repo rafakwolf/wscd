@@ -10,7 +10,8 @@ namespace Wscd.Web.Pages.Purchases;
 public sealed class EditModel(
     IPurchaseService purchases,
     ICatalogService<Supplier> suppliers,
-    ICatalogService<Product> products) : DocumentFiltersModel
+    ICatalogService<Product> products,
+    ICatalogService<CashAccount> cashAccounts) : DocumentFiltersModel
 {
     [BindProperty(SupportsGet = true), FromRoute] public int? Id { get; set; }
 
@@ -19,9 +20,11 @@ public sealed class EditModel(
 
     [BindProperty]
     public PurchaseLineInput Line { get; set; } = new();
+    [BindProperty] public PurchaseCheckoutInput Checkout { get; set; } = new();
 
     public IReadOnlyList<Supplier> Suppliers { get; private set; } = [];
     public IReadOnlyList<Product> Products { get; private set; } = [];
+    public IReadOnlyList<CashAccount> CashAccounts { get; private set; } = [];
     public Purchase? Current { get; private set; }
 
     public async Task<IActionResult> OnGetAsync()
@@ -96,28 +99,38 @@ public sealed class EditModel(
         {
             return BadRequest();
         }
-
-        if (Header.SupplierId > 0 && Header.PurchaseDate != default)
+        if (!ModelState.IsValid)
         {
-            var saved = await purchases.SaveDraftAsync(Id.Value, Header.SupplierId, Header.PurchaseDate, Header.DueDate, Header.Notes);
-            if (!saved.Succeeded)
-            {
-                ModelState.AddModelError(string.Empty, Message(saved.ErrorCode));
-                await LoadAsync(populateHeader: false);
-                return Id is not null && Current is null ? NotFound() : Page();
-            }
+            await LoadAsync(populateHeader: false);
+            return Current is null ? NotFound() : Page();
         }
 
-        var result = await purchases.CompleteAsync(Id.Value);
+        var result = await purchases.CompleteAsync(Id.Value, Checkout);
         if (!result.Succeeded)
         {
             ModelState.AddModelError(string.Empty, Message(result.ErrorCode));
-            await LoadAsync(populateHeader: Header.SupplierId <= 0);
+            await LoadAsync();
             return Id is not null && Current is null ? NotFound() : Page();
         }
 
-        TempData["StatusMessage"] = "Compra concluída: estoque atualizado e conta a pagar criada.";
+        TempData["StatusMessage"] = Checkout.PayNow
+            ? "Compra concluída. Estoque atualizado e pagamento registrado no Caixa."
+            : "Compra concluída. Estoque atualizado e vencimentos registrados em Contas a pagar.";
         return RedirectToPage("./Edit", MaintenanceRoute(Id));
+    }
+
+    public async Task<IActionResult> OnPostReverseAsync(string? reason)
+    {
+        if (Id is not int id)
+        {
+            return NotFound();
+        }
+
+        var result = await purchases.ReverseAsync(id, reason);
+        TempData[result.Succeeded ? "StatusMessage" : "ErrorMessage"] = result.Succeeded
+            ? "Compra estornada. Estoque e títulos em aberto atualizados."
+            : "Não foi possível estornar. Confira o motivo, os pagamentos e as saídas de estoque após a entrada.";
+        return RedirectToPage("./Edit", MaintenanceRoute(id));
     }
 
     private async Task LoadAsync(bool populateHeader = true)
@@ -148,6 +161,7 @@ public sealed class EditModel(
         if (Current is { IsCompleted: false })
         {
             Products = await products.ListAsync(null);
+            CashAccounts = (await cashAccounts.ListAsync(null)).Where(account => !account.IsInactive).ToArray();
         }
     }
 
@@ -155,7 +169,10 @@ public sealed class EditModel(
     {
         "InvalidPurchase" => "Informe um fornecedor e datas válidas.",
         "InvalidItem" => "Escolha um produto e informe quantidade e custo válidos. Cada produto pode aparecer uma vez.",
-        "PurchaseIncomplete" => "Adicione pelo menos um produto e informe a data de vencimento para concluir.",
+        "PurchaseIncomplete" => "Adicione pelo menos um produto e confira se o total é positivo.",
+        "InvalidInstallments" => "Informe o primeiro vencimento e confira a quantidade e o intervalo das parcelas.",
+        "InvalidPrice" => "Confira os valores de margem e preço de venda informados para cada item.",
+        "InvalidPayment" => "Selecione uma conta caixa ativa e um meio para pagar à vista.",
         _ => "Não foi possível alterar esta compra. Atualize a página e confira a situação e os dados informados."
     };
 

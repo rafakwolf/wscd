@@ -23,6 +23,7 @@
         <div><label asp-for="To" class="block text-sm">Data final</label><input asp-for="To" type="date" class="mt-1 w-full rounded border px-3 py-2" /></div>
         <div><label asp-for="Supplier" class="block text-sm">Fornecedor</label><input asp-for="Supplier" class="mt-1 w-full rounded border px-3 py-2" /></div>
         <div class="flex items-end"><button class="rounded bg-slate-900 px-4 py-2 text-white">Gerar relatório</button></div>
+        <label class="flex items-center gap-2 text-sm"><input asp-for="Details" /> Incluir produtos de cada compra</label>
     </form>
 
     <div asp-validation-summary="All" class="mt-4 text-sm text-red-700"></div>
@@ -47,6 +48,21 @@
                 </table>
                 @if (Model.Items.Count == 0) { <p class="py-6 text-center text-sm text-slate-500">Nenhuma compra concluída encontrada para os filtros informados.</p> }
             </div>
+            @if (Model.Details && Model.ReceiptRows.Count > 0)
+            {
+                <h2 class="mt-6 text-lg font-semibold">Produtos comprados</h2>
+                <div class="mt-3 overflow-x-auto print:overflow-visible">
+                    <table class="w-full text-left text-sm">
+                        <thead><tr class="border-b"><th scope="col" class="py-2">Compra</th><th scope="col">Fornecedor</th><th scope="col">Código de barras</th><th scope="col">Produto</th><th scope="col">Quantidade</th><th scope="col">Custo unitário</th><th scope="col">Margem (%)</th><th scope="col">Preço de venda</th></tr></thead>
+                        <tbody>
+                        @foreach (var item in Model.ReceiptRows)
+                        {
+                            <tr class="border-b"><td class="py-2">#@item.PurchaseId · @item.Date.ToString("dd/MM/yyyy")</td><td>@item.Supplier</td><td>@(item.Barcode ?? "—")</td><td>@item.Product</td><td>@item.Quantity</td><td>@item.UnitCost.ToString("C", ptBr)</td><td>@(item.MarginPercent?.ToString("N2", ptBr) ?? "—")</td><td>@(item.SalePrice?.ToString("C", ptBr) ?? "—")</td></tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
         </div>
     }
 </section>

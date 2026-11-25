@@ -45,7 +45,8 @@ public sealed class DetailsModel(PayableService payables, ICatalogService<CashAc
         {
             TitleSettlement.InvalidCashAccount => "Selecione uma conta caixa ativa da organização.",
             TitleSettlement.Conflict => "O saldo mudou. Confira o valor atualizado antes de registrar outro pagamento.",
-            _ => "Informe o meio, a conta caixa e um valor positivo de até duas casas decimais, sem ultrapassar o saldo."
+            TitleSettlement.CancelledTitle => "O título está cancelado.",
+            _ => "Confira o valor efetivo e os ajustes. O valor menos juros e multa, mais o desconto, deve abater um valor positivo até o saldo do título."
         };
         await LoadAsync();
         return Account is null ? NotFound() : Page();

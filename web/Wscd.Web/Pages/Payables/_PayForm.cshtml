@@ -2,8 +2,7 @@
 @using Microsoft.AspNetCore.Mvc.Rendering
 @model Wscd.Web.Pages.Payables.DetailsModel
 @{
-    ViewData["Balance"] = Model.Account!.Balance.ToString(CultureInfo.InvariantCulture);
-    ViewData["Revision"] = Model.Account.Revision;
+    ViewData["Revision"] = Model.Account!.Revision;
     ViewData["MethodLabel"] = "Meio de pagamento";
     ViewData["AmountLabel"] = "Valor pago (R$)";
     ViewData["CashAccounts"] = Model.CashAccounts.Select(account =>

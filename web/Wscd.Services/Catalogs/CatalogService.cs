@@ -7,7 +7,8 @@ namespace Wscd.Services.Catalogs;
 public sealed class CatalogService<TEntity>(
     ICatalogStore<TEntity> store,
     ICurrentOrganization currentOrganization,
-    IPromotionStore? promotions = null) : ICatalogService<TEntity>
+    IPromotionStore? promotions = null,
+    IOrganizationSettingsStore? settings = null) : ICatalogService<TEntity>
     where TEntity : class, ICatalogEntity
 {
     public Task<IReadOnlyList<TEntity>> ListAsync(string? search) => store.ListAsync(search?.Trim());
@@ -51,6 +52,12 @@ public sealed class CatalogService<TEntity>(
                 break;
             case Customer customer:
                 if (customer.Type is not ("F" or "J") || customer.CreditLimit < 0 || customer.Salary is < 0)
+                {
+                    return false;
+                }
+                if (customer.Type == "F" && settings is not null &&
+                    !OrganizationSettingsService.MeetsMinimumAge(customer.BirthDate, BrasiliaClock.Today,
+                        (await settings.FindAsync())?.MinimumCustomerAge ?? 0))
                 {
                     return false;
                 }

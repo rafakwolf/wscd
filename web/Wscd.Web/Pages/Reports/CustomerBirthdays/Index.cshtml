@@ -1,0 +1,101 @@
+@page "/relatorios/clientes-aniversariantes"
+@model Wscd.Web.Pages.Reports.CustomerBirthdays.IndexModel
+@{
+    ViewData["Title"] = "Clientes aniversariantes";
+    var culture = Wscd.Web.Pages.Reports.CustomerBirthdays.IndexModel.ReportCulture;
+}
+
+<section class="rounded-lg bg-white p-6 shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-semibold">Clientes aniversariantes</h1>
+        <div class="flex flex-wrap gap-2 print:hidden">
+            <a asp-page="/Catalogs/Customers/Index" class="rounded border px-4 py-2">Ir para Clientes</a>
+            @if (Model.Customers is { Count: > 0 })
+            {
+                <button type="button" onclick="window.print()" class="rounded border px-4 py-2">Imprimir / Salvar PDF</button>
+            }
+        </div>
+    </div>
+
+    <div class="mt-5 grid gap-4 lg:grid-cols-2 print:hidden">
+        <form method="get" class="rounded border p-4">
+            <fieldset class="grid gap-3 sm:grid-cols-3">
+                <legend class="mb-2 font-medium">Aniversários por mês</legend>
+                <div>
+                    <label asp-for="Month" class="block text-sm">Mês</label>
+                    <select asp-for="Month" required class="mt-1 w-full rounded border px-3 py-2">
+                        @for (var month = 1; month <= 12; month++)
+                        {
+                            <option value="@month">@culture.DateTimeFormat.GetMonthName(month)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label asp-for="FromDay" class="block text-sm">Do dia</label>
+                    <input asp-for="FromDay" type="number" min="1" max="31" required class="mt-1 w-full rounded border px-3 py-2" />
+                </div>
+                <div>
+                    <label asp-for="ThroughDay" class="block text-sm">Até o dia</label>
+                    <input asp-for="ThroughDay" type="number" min="1" max="31" required class="mt-1 w-full rounded border px-3 py-2" />
+                </div>
+            </fieldset>
+            <button type="submit" class="mt-3 rounded bg-slate-900 px-4 py-2 text-white">Buscar aniversários</button>
+        </form>
+        <form method="get" class="rounded border p-4">
+            <input type="hidden" name="handler" value="ByBirthDate" />
+            <fieldset class="grid gap-3 sm:grid-cols-2">
+                <legend class="mb-2 font-medium">Nascimento por período</legend>
+                <div>
+                    <label asp-for="From" class="block text-sm">Data inicial</label>
+                    <input asp-for="From" type="date" required class="mt-1 w-full rounded border px-3 py-2" />
+                </div>
+                <div>
+                    <label asp-for="Through" class="block text-sm">Data final</label>
+                    <input asp-for="Through" type="date" required class="mt-1 w-full rounded border px-3 py-2" />
+                </div>
+            </fieldset>
+            <button type="submit" class="mt-3 rounded bg-slate-900 px-4 py-2 text-white">Buscar nascimentos</button>
+        </form>
+    </div>
+
+    @if (Model.Error is not null)
+    {
+        <p role="alert" class="mt-4 rounded bg-red-50 p-3 text-sm text-red-700">@Model.Error</p>
+    }
+    else if (Model.Customers is { } customers)
+    {
+        <p class="mt-6 text-sm text-slate-600">@Model.PeriodDescription</p>
+        @if (customers.Count == 0)
+        {
+            <p class="py-6 text-center text-sm text-slate-500">Nenhum cliente encontrado para o período informado.</p>
+        }
+        else
+        {
+            <div class="mt-3 overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead>
+                        <tr class="border-b text-slate-600">
+                            <th scope="col" class="py-2 pr-4">Nome</th>
+                            <th scope="col" class="pr-4">Nascimento</th>
+                            <th scope="col" class="pr-4">Endereço</th>
+                            <th scope="col" class="pr-4">Cidade</th>
+                            <th scope="col">Telefone</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var customer in customers)
+                    {
+                        <tr class="border-b">
+                            <td class="py-2 pr-4">@customer.Name</td>
+                            <td class="pr-4">@customer.BirthDate.ToString("dd/MM/yyyy", culture)</td>
+                            <td class="pr-4">@(customer.Address ?? "—")</td>
+                            <td class="pr-4">@(customer.City ?? "—")</td>
+                            <td>@(customer.Phone ?? "—")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</section>

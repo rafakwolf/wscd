@@ -44,7 +44,7 @@ public sealed class DetailsModel(ReceivableService receivables, ICatalogService<
             TitleSettlement.InvalidCashAccount => "Selecione uma conta caixa ativa da organização.",
             TitleSettlement.Conflict => "O saldo mudou. Confira o valor atualizado antes de registrar outro recebimento.",
             TitleSettlement.CancelledTitle => "Esta conta foi cancelada junto com a venda e não pode receber novas baixas.",
-            _ => "Informe o meio, a conta caixa e um valor positivo de até duas casas decimais, sem ultrapassar o saldo."
+            _ => "Confira o valor efetivo e os ajustes. O valor menos juros e multa, mais o desconto, deve abater um valor positivo até o saldo do título."
         };
         await LoadAsync();
         return Account is null ? NotFound() : Page();

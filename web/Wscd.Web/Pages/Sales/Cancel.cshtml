@@ -1,12 +1,13 @@
 @page "/vendas/{id:int}/cancelar"
 @using System.Globalization
+@using Wscd.Domain.Sales
 @using Wscd.Web.Pages
 @model Wscd.Web.Pages.Sales.CancelModel
 @{
     ViewData["Title"] = $"Cancelar venda nº {Model.Id}";
     var sale = Model.Current!;
     var culture = CultureInfo.GetCultureInfo("pt-BR");
-    var refunds = sale.Payments.Concat(sale.Receivable?.Payments ?? []).Where(payment => payment.ReversedAtUtc is null).ToArray();
+    var refunds = sale.ActivePayments().ToArray();
 }
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -43,6 +44,13 @@
         <form method="post" asp-page="./Cancel" asp-all-route-data="Model.ListFilters" asp-route-id="@Model.Id" class="mt-4 space-y-4">
             <input asp-for="Input.Revision" type="hidden" />
             <input asp-for="ReceivableRevision" type="hidden" />
+            @if (refunds.Length > 0)
+            {
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div><label asp-for="RefundCashAccountId" class="block text-sm">Conta caixa do reembolso</label><select asp-for="RefundCashAccountId" required class="mt-1 w-full rounded border px-3 py-2"><option value="">Selecione</option>@foreach (var account in Model.CashAccounts) { <option value="@account.Id">@account.Name</option> }</select></div>
+                    <div><label asp-for="RefundMethod" class="block text-sm">Meio de devolução</label><select asp-for="RefundMethod" required class="mt-1 w-full rounded border px-3 py-2"><option value="">Selecione</option>@foreach (var method in Enum.GetValues<PaymentMethod>()) { <option value="@method">@PaymentLabels.For(method)</option> }</select></div>
+                </div>
+            }
             <div>
                 <label asp-for="Input.Reason" class="block text-sm font-medium">Motivo do cancelamento</label>
                 <textarea asp-for="Input.Reason" maxlength="240" rows="3" required class="mt-1 w-full rounded border px-3 py-2"></textarea>

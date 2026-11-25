@@ -6,15 +6,14 @@
 @{
     var current = Model.Current!;
     var culture = CultureInfo.GetCultureInfo("pt-BR");
-    var payments = current.Payments.Concat(current.Receivable?.Payments ?? []).OrderBy(payment => payment.ReceivedAtUtc).ThenBy(payment => payment.Id).ToArray();
+    var payments = current.Payments.Concat(current.Receivables.SelectMany(account => account.Payments)).OrderBy(payment => payment.ReceivedAtUtc).ThenBy(payment => payment.Id).ToArray();
 }
 
 <section class="mt-6 border-t pt-4" aria-labelledby="payment-heading">
     <h2 id="payment-heading" class="text-lg font-semibold">Recebimentos</h2>
-    @if (current.Receivable is { } receivable)
+    @foreach (var receivable in current.Receivables)
     {
-        <p class="mt-2 text-sm">Crediário: @receivable.Amount.ToString("C", culture) · Vencimento: @receivable.DueDate.ToString("dd/MM/yyyy") · Saldo: @receivable.Balance.ToString("C", culture).</p>
-        <a asp-page="/Receivables/Details" asp-route-id="@receivable.Id" class="mt-2 inline-block text-sm underline">Consultar conta a receber</a>
+        <p class="mt-2 text-sm"><a asp-page="/Receivables/Details" asp-route-id="@receivable.Id" class="underline">Conta a receber nº @receivable.Id</a> · Vencimento: @receivable.DueDate.ToString("dd/MM/yyyy") · Valor: @receivable.Amount.ToString("C", culture) · Saldo: @receivable.Balance.ToString("C", culture)</p>
     }
 
     @if (current.IsCompleted && payments.Length == 0)
@@ -91,9 +90,10 @@
                 </div>
                 <button type="button" data-add-payment hidden class="mt-3 rounded border px-4 py-2 disabled:opacity-50">Adicionar meio de pagamento</button>
             </fieldset>
-            <div class="mt-4 max-w-xs">
-                <label asp-for="CreditDueDate" class="block text-sm">Vencimento no crediário (se houver saldo)</label>
-                <input asp-for="CreditDueDate" data-credit-due type="date" min="@current.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" class="mt-1 w-full rounded border px-3 py-2" />
+            <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                <div><label asp-for="CreditDueDate" class="block text-sm">Primeiro vencimento (se houver saldo)</label><input asp-for="CreditDueDate" data-credit-due type="date" min="@current.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" class="mt-1 w-full rounded border px-3 py-2" /></div>
+                <div><label asp-for="CreditInstallments" class="block text-sm">Parcelas do crediário</label><input asp-for="CreditInstallments" type="number" min="1" max="@InstallmentSchedule.MaxCount" class="mt-1 w-full rounded border px-3 py-2" /></div>
+                <div><label asp-for="CreditIntervalDays" class="block text-sm">Intervalo em dias</label><input asp-for="CreditIntervalDays" type="number" min="1" max="365" class="mt-1 w-full rounded border px-3 py-2" /></div>
             </div>
             <p data-payment-status role="status" class="mt-2 text-sm text-slate-600"></p>
             <button class="mt-4 rounded bg-green-700 px-4 py-2 text-white">Concluir venda</button>

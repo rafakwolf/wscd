@@ -58,8 +58,9 @@ public sealed class PayableServiceTests
     {
         public AccountPayable? Account { get; private set; }
         public PayablePayment? Payment { get; private set; }
-        public Task<bool> CreateAsync(AccountPayable account)
+        public Task<bool> CreateAsync(IReadOnlyList<AccountPayable> accounts)
         {
+            var account = accounts.Single();
             account.Id = 1;
             Account = account;
             return Task.FromResult(true);

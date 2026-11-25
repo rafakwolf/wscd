@@ -41,8 +41,22 @@
                 </tbody>
             </table>
             @if (current.Items.Count == 0) { <p class="py-4 text-sm text-slate-500">Nenhum produto adicionado.</p> }
+            @if (current.DocumentDiscountPercent > 0)
+            {
+                <p class="mt-3 text-right text-sm">Desconto total: @current.DocumentDiscountPercent.ToString("0.##", culture)%</p>
+            }
             <p class="mt-3 text-right font-semibold">Total: @current.Total.ToString("C", culture)</p>
         </div>
+
+        @if (!current.IsCompleted)
+        {
+            <form method="post" asp-page-handler="DocumentDiscount" asp-all-route-data="Model.ListFilters" asp-route-id="@current.Id" class="mt-4 flex flex-wrap items-end gap-3">
+                <div><label for="document-discount" class="block text-sm">Desconto sobre o total (%)</label><input id="document-discount" name="percent" type="number" min="0" max="100" step="0.01" required value="@current.DocumentDiscountPercent.ToString(CultureInfo.InvariantCulture)" class="mt-1 w-24 rounded border px-3 py-2" /></div>
+                <button class="rounded border px-4 py-2">Aplicar desconto</button>
+            </form>
+        }
+
+        <a asp-page="/Documents/Print" asp-route-kind="orcamento" asp-route-id="@current.Id" class="mt-4 inline-block rounded border px-4 py-2">Imprimir orçamento</a>
 
         @if (!current.IsCompleted)
         {

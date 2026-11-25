@@ -83,8 +83,8 @@ public sealed class TitlePositionReportServiceTests
 
         Task<AccountPayable?> IPayableStore.FindAsync(int id) => throw new NotSupportedException();
         Task<AccountReceivable?> IReceivableStore.FindAsync(int id) => throw new NotSupportedException();
-        public Task<bool> CreateAsync(AccountPayable account) => throw new NotSupportedException();
-        public Task<bool> CreateAsync(AccountReceivable account) => throw new NotSupportedException();
+        public Task<bool> CreateAsync(IReadOnlyList<AccountPayable> accounts) => throw new NotSupportedException();
+        public Task<bool> CreateAsync(IReadOnlyList<AccountReceivable> accounts) => throw new NotSupportedException();
         public Task<bool> UpdateManualAsync(AccountPayable account, Guid expectedRevision) => throw new NotSupportedException();
         Task<bool> IPayableStore.DeleteManualAsync(int id, Guid expectedRevision) => throw new NotSupportedException();
         public Task<bool> UpdateManualAsync(AccountReceivable account, Guid expectedRevision) => throw new NotSupportedException();

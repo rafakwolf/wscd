@@ -30,10 +30,15 @@
         <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/PriceList/Index">Lista de preços</a>
         <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/ProductsByGroup/Index">Produtos por grupo</a>
         <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/ProductExpirations/Index">Validade de produtos</a>
+        <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/CustomerBirthdays/Index">Clientes aniversariantes</a>
         <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/Purchases/Index">Relatório de compras</a>
         <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/Sales/Index">Vendas por período</a>
         <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Reports/SellerCommissions/Index">Comissão por vendedor</a>
-        @if (Environment.IsDevelopment())
+        @if (User.IsInRole(Wscd.Data.Identity.ApplicationRoles.Administrator))
+        {
+            <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Admin/Settings">Configurações da empresa</a>
+        }
+        @if (Environment.IsDevelopment() && User.IsInRole(Wscd.Data.Identity.ApplicationRoles.Administrator))
         {
             <a class="rounded border border-slate-200 px-4 py-3 hover:bg-slate-50" asp-page="/Development/DemoData">Dados fictícios para testes</a>
         }

@@ -11,6 +11,13 @@ public sealed class IndexModel(IStockLossService losses) : PageModel
 
     public IReadOnlyList<StockLossSummary> Items { get; private set; } = [];
     public string? StatusMessage { get; private set; }
+    public bool ReportMode { get; private set; }
+
+    public Task<IActionResult> OnGetPrintAsync()
+    {
+        ReportMode = true;
+        return OnGetAsync(false);
+    }
     public Dictionary<string, string?> ListFilters => new()
     {
         ["From"] = From?.ToString("yyyy-MM-dd"),

@@ -24,12 +24,16 @@ public static class DependencyInjection
     {
         services.AddDbContext<WscdDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IOrganizationStore, OrganizationStore>();
+        services.AddScoped<IOrganizationSettingsStore, OrganizationSettingsStore>();
+        services.AddScoped<IOperationProfileStore, OperationProfileStore>();
         services.AddScoped(typeof(ICatalogStore<>), typeof(CatalogStore<>));
         services.AddScoped<IPurchaseStore, PurchaseStore>();
         services.AddScoped<IStockLossStore, StockLossStore>();
         services.AddScoped<IPromotionStore, PromotionStore>();
         services.AddScoped<IStockReportStore, StockReportStore>();
+        services.AddScoped<ICustomerBirthdayReportStore, CustomerBirthdayReportStore>();
         services.AddScoped<ICashMovementStore, CashMovementStore>();
+        services.AddScoped<ICashEntryStore, CashEntryStore>();
         services.AddScoped<ISellerCommissionStore, SellerCommissionStore>();
         services.AddScoped<IPeriodSalesReportStore, PeriodSalesReportStore>();
         services.AddScoped<IQuotationStore, QuotationStore>();

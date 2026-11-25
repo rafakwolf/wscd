@@ -359,6 +359,7 @@ Os três previews manuais abaixo ficam fora do ERP web. As entradas continuam no
 - Clientes: envelopes (`Cadastros/Relatorios/Prev/unPrevEnvelopeClientes`), etiquetas (`Cadastros/Relatorios/Prev/unPrevEtiquetaCliente` e `Cadastros/Relatorios/unRelatorioEtiquetaCliente`) e clientes por cidade (`Cadastros/Relatorios/unRelatorioClienteCidade`).
 - Produtos: novos/alterados (`Cadastros/Relatorios/unRelatorioNovoAlterado`) e etiquetas, que também saem com o módulo de etiquetas.
 - Fornecedores: fornecedores por cidade (`Cadastros/Relatorios/unRelatorioFornecedorCidade`).
+- Listagens de cadastros: impressão da listagem geral de clientes (`Cadastros/Relatorios/Prev/unPrevListagemClientes`), coberto o recorte por nascimento em **Clientes aniversariantes**, e impressão da listagem de fornecedores, inclusive por data de cadastro (`Cadastros/Relatorios/unRelatorioFornecedorData` e `Cadastros/Relatorios/Prev/unPrevRelFornData`).
 - CFOP: todos os relatórios, incluindo `Configuracoes/Relatorios/unPrevRelCFOPs`.
 - Vendas: impressão matricial (`Movimentos/Relatorios/Prev/unPrevNotaVendaMatric`) e bobina (`Movimentos/Relatorios/unRelatorioBobinaVenda`).
 - Orçamentos: bobina (`Movimentos/Relatorios/unRelatorioBobinaOrcam`).

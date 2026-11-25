@@ -44,9 +44,9 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
             .Include(sale => sale.Seller)
             .Include(sale => sale.Items.OrderBy(item => item.Id))
             .Include(sale => sale.Payments.OrderBy(payment => payment.Id)).ThenInclude(payment => payment.CashAccount)
-            .Include(sale => sale.Receivable)
-                .ThenInclude(account => account!.Payments).ThenInclude(payment => payment.CashAccount)
-            .AsSingleQuery()
+            .Include(sale => sale.Receivables.OrderBy(account => account.DueDate))
+                .ThenInclude(account => account.Payments).ThenInclude(payment => payment.CashAccount)
+            .AsSplitQuery()
             .SingleOrDefaultAsync(sale => sale.Id == id);
         if (sale is { IsCompleted: true })
         {
@@ -111,9 +111,11 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
         }
     }
 
-    public async Task<SaleCheckout> CheckoutAsync(Sale sale, IReadOnlyList<SalePayment> payments, AccountReceivable? receivable, DateTimeOffset completedAt)
+    public async Task<SaleCheckout> CheckoutAsync(Sale sale, IReadOnlyList<SalePayment> payments,
+        IReadOnlyList<AccountReceivable> receivables, DateTimeOffset completedAt)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync(receivables.Count > 0
+            ? System.Data.IsolationLevel.Serializable : System.Data.IsolationLevel.ReadCommitted);
         try
         {
             var claimed = await db.Sales.Where(current => current.Id == sale.Id &&
@@ -124,6 +126,18 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
             if (claimed != 1)
             {
                 return SaleCheckout.Conflict;
+            }
+            if (receivables.Count > 0 && await db.Organizations.AnyAsync(organization =>
+                    organization.Id == sale.OrganizationId && organization.EnforceCreditLimit))
+            {
+                var creditLimit = await db.Customers.Where(customer => customer.Id == sale.CustomerId)
+                    .Select(customer => customer.CreditLimit).SingleAsync();
+                var openBalance = await db.AccountsReceivable.Where(account => account.CustomerId == sale.CustomerId &&
+                    (account.SaleId == null || account.Sale!.CancelledAtUtc == null)).SumAsync(account => account.Balance);
+                if (openBalance + receivables.Sum(account => account.Amount) > creditLimit)
+                {
+                    return SaleCheckout.CreditLimitExceeded;
+                }
             }
 
             // Lock the selected accounts in a consistent order until all receipts are committed.
@@ -138,7 +152,8 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
             foreach (var item in sale.Items.OrderBy(item => item.ProductId))
             {
                 var updated = await db.Products.Where(product => product.Id == item.ProductId && product.Stock >= item.Quantity)
-                    .ExecuteUpdateAsync(update => update.SetProperty(product => product.Stock, product => product.Stock - item.Quantity));
+                    .ExecuteUpdateAsync(update => update.SetProperty(product => product.Stock, product => product.Stock - item.Quantity)
+                        .SetProperty(product => product.StockWithdrawalRevision, Guid.NewGuid()));
                 if (updated != 1)
                 {
                     return SaleCheckout.InsufficientStock;
@@ -146,10 +161,7 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
             }
 
             db.SalePayments.AddRange(payments);
-            if (receivable is not null)
-            {
-                db.AccountsReceivable.Add(receivable);
-            }
+            db.AccountsReceivable.AddRange(receivables);
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
             return SaleCheckout.Completed;
@@ -161,7 +173,7 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
         }
     }
 
-    public async Task<SaleCancellation> CancelAsync(Sale sale, SettlementReversal cancellation)
+    public async Task<SaleCancellation> CancelAsync(Sale sale, SettlementReversal cancellation, SaleRefundPayment? refund)
     {
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
@@ -172,18 +184,27 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
                     .SetProperty(current => current.CancelledAtUtc, cancellation.AtUtc)
                     .SetProperty(current => current.CancellationReason, cancellation.Reason)
                     .SetProperty(current => current.CancelledByUserId, cancellation.UserId)
+                    .SetProperty(current => current.CancellationCashAccountId, refund == null ? null : (int?)refund.CashAccountId)
+                    .SetProperty(current => current.CancellationMethod, refund == null ? null : (PaymentMethod?)refund.Method)
                     .SetProperty(current => current.Revision, Guid.NewGuid()));
             if (claimed != 1)
             {
                 return SaleCancellation.Conflict;
             }
 
-            if (sale.Receivable is { } account &&
-                await db.AccountsReceivable.Where(current => current.Id == account.Id && current.Revision == account.Revision)
+            foreach (var account in sale.Receivables.OrderBy(account => account.Id))
+            {
+                if (await db.AccountsReceivable.Where(current => current.Id == account.Id && current.Revision == account.Revision)
                     .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, 0m)
                         .SetProperty(current => current.Revision, Guid.NewGuid())) != 1)
+                {
+                    return SaleCancellation.Conflict;
+                }
+            }
+
+            if (refund is not null && !await db.LockActiveCashAccountAsync(sale.OrganizationId, refund.CashAccountId))
             {
-                return SaleCancellation.Conflict;
+                return SaleCancellation.InvalidRefund;
             }
 
             foreach (var item in sale.Items.OrderBy(item => item.ProductId))
@@ -219,13 +240,18 @@ public sealed class SaleStore(WscdDbContext db) : ISaleStore
                 return SaleReturnResult.Conflict;
             }
 
-            if (sale.Receivable is { } account &&
-                await db.AccountsReceivable.Where(current => current.Id == account.Id && current.Revision == account.Revision &&
-                        current.Balance >= saleReturn.ReceivableReduction)
-                    .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, current => current.Balance - saleReturn.ReceivableReduction)
-                        .SetProperty(current => current.Revision, Guid.NewGuid())) != 1)
+            var remainingReduction = saleReturn.ReceivableReduction;
+            foreach (var account in sale.Receivables.OrderByDescending(account => account.DueDate).ThenByDescending(account => account.Id))
             {
-                return SaleReturnResult.Conflict;
+                var reduction = Math.Min(account.Balance, remainingReduction);
+                if (await db.AccountsReceivable.Where(current => current.Id == account.Id && current.Revision == account.Revision &&
+                        current.Balance >= reduction)
+                    .ExecuteUpdateAsync(update => update.SetProperty(current => current.Balance, current => current.Balance - reduction)
+                        .SetProperty(current => current.Revision, Guid.NewGuid())) != 1)
+                {
+                    return SaleReturnResult.Conflict;
+                }
+                remainingReduction -= reduction;
             }
 
             if (saleReturn.CashAccountId is int cashAccountId && !await db.LockActiveCashAccountAsync(sale.OrganizationId, cashAccountId))

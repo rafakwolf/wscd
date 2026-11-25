@@ -38,6 +38,10 @@
             <div><dt>Valor dos itens devolvidos</dt><dd class="font-semibold">@preview.Total.ToString("C", culture)</dd></div>
             <div><dt>Abatimento no crediário</dt><dd class="font-semibold">@preview.ReceivableReduction.ToString("C", culture)</dd></div>
             <div><dt>Valor a devolver ao cliente</dt><dd class="font-semibold">@preview.RefundAmount.ToString("C", culture)</dd></div>
+            @if (preview.Total > preview.ReceivableReduction + preview.RefundAmount)
+            {
+                <div><dt>Valor sem reembolso</dt><dd class="font-semibold">@((preview.Total - preview.ReceivableReduction - preview.RefundAmount).ToString("C", culture))</dd></div>
+            }
         </dl>
         <form method="post" asp-page-handler="Confirm" asp-all-route-data="Model.ListFilters" asp-route-id="@Model.Id" class="mt-4 space-y-4">
             <input type="hidden" asp-for="Input.Revision" />

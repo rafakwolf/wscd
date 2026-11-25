@@ -74,7 +74,13 @@
                     <tr class="border-b last:border-0">
                         <td class="py-2">@CashReportService.InBrasilia(payment.ReceivedAtUtc).ToString("dd/MM/yyyy HH:mm")</td>
                         <td>@PaymentLabels.For(payment.Method)</td><td>@payment.CashAccount.Name</td>
-                        <td class="text-right">@payment.Amount.ToString("C", culture)</td>
+                        <td class="text-right">
+                            @payment.Amount.ToString("C", culture)
+                            @if (payment.Interest > 0 || payment.Penalty > 0 || payment.Discount > 0)
+                            {
+                                <p class="text-sm text-slate-600">Abatimento: @payment.Principal.ToString("C", culture) · Juros: @payment.Interest.ToString("C", culture) · Multa: @payment.Penalty.ToString("C", culture) · Desconto: @payment.Discount.ToString("C", culture)</p>
+                            }
+                        </td>
                         <td>
                             @if (payment.ReversedAtUtc is DateTimeOffset reversedAt)
                             {

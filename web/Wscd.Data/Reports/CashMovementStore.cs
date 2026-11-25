@@ -35,18 +35,26 @@ public sealed class CashMovementStore(WscdDbContext db) : ICashMovementStore
         }
         if (cashAccountId is int accountId)
         {
-            receipts = receipts.Where(payment => payment.CashAccountId == accountId);
+            receipts = receipts.Where(payment => payment.CashAccountId == accountId ||
+                (payment.ReversedAtUtc == null && (payment.Receivable != null
+                    ? payment.Receivable.Sale!.CancellationCashAccountId : payment.Sale!.CancellationCashAccountId) == accountId));
             expenses = expenses.Where(payment => payment.CashAccountId == accountId);
         }
         // shortcut: load both filtered streams; page them together if volume outgrows the period filter.
         var entries = side == TitleSide.Payable ? [] : await receipts.Select(payment => new
         {
             Payment = payment,
-            CancelledAtUtc = payment.Receivable != null ? payment.Receivable.Sale!.CancelledAtUtc : payment.Sale!.CancelledAtUtc
+            CancelledAtUtc = payment.Receivable != null ? payment.Receivable.Sale!.CancelledAtUtc : payment.Sale!.CancelledAtUtc,
+            RefundCashAccountId = payment.Receivable != null ? payment.Receivable.Sale!.CancellationCashAccountId : payment.Sale!.CancellationCashAccountId,
+            RefundCashAccountName = payment.Receivable != null ? payment.Receivable.Sale!.CancellationCashAccount!.Name : payment.Sale!.CancellationCashAccount!.Name,
+            RefundMethod = payment.Receivable != null ? payment.Receivable.Sale!.CancellationMethod : payment.Sale!.CancellationMethod
         })
             .Select(entry => new
             {
                 entry.Payment,
+                entry.RefundCashAccountId,
+                entry.RefundCashAccountName,
+                entry.RefundMethod,
                 ReversedAtUtc = entry.Payment.ReversedAtUtc ?? entry.CancelledAtUtc,
                 IsSaleCancellation = entry.Payment.ReversedAtUtc == null && entry.CancelledAtUtc != null
             })
@@ -66,7 +74,11 @@ public sealed class CashMovementStore(WscdDbContext db) : ICashMovementStore
                     Document = entry.Payment.Receivable != null ? entry.Payment.Receivable.Document : null
                 },
                 entry.ReversedAtUtc,
-                entry.IsSaleCancellation
+                entry.IsSaleCancellation,
+                entry.Payment.CashAccountId,
+                RefundCashAccountId = entry.IsSaleCancellation ? entry.RefundCashAccountId : null,
+                RefundCashAccountName = entry.IsSaleCancellation ? entry.RefundCashAccountName : null,
+                RefundMethod = entry.IsSaleCancellation ? entry.RefundMethod : null
             })
             .ToListAsync();
         var exits = side == TitleSide.Receivable ? [] : await expenses.Where(payment =>
@@ -83,7 +95,11 @@ public sealed class CashMovementStore(WscdDbContext db) : ICashMovementStore
                     Document = payment.Payable.Document
                 },
                 payment.ReversedAtUtc,
-                IsSaleCancellation = false
+                IsSaleCancellation = false,
+                payment.CashAccountId,
+                RefundCashAccountId = (int?)null,
+                RefundCashAccountName = (string?)null,
+                RefundMethod = (Wscd.Domain.Sales.PaymentMethod?)null
             })
             .ToListAsync();
 
@@ -91,13 +107,19 @@ public sealed class CashMovementStore(WscdDbContext db) : ICashMovementStore
         var movements = new List<CashMovement>();
         foreach (var item in entries.Concat(exits))
         {
-            if (InPeriod(item.Original.OccurredAt))
+            if ((cashAccountId is null || cashAccountId == item.CashAccountId) && InPeriod(item.Original.OccurredAt))
             {
                 movements.Add(item.Original);
             }
-            if (item.ReversedAtUtc is DateTimeOffset reversedAt && InPeriod(reversedAt))
+            if (item.ReversedAtUtc is DateTimeOffset reversedAt && InPeriod(reversedAt) &&
+                (cashAccountId is null || cashAccountId == (item.RefundCashAccountId ?? item.CashAccountId)))
             {
-                movements.Add(item.Original with { OccurredAt = reversedAt, IsReversal = true, IsSaleCancellation = item.IsSaleCancellation });
+                movements.Add(item.Original with
+                {
+                    OccurredAt = reversedAt, IsReversal = true, IsSaleCancellation = item.IsSaleCancellation,
+                    CashAccountName = item.RefundCashAccountName ?? item.Original.CashAccountName,
+                    Method = item.RefundMethod ?? item.Original.Method
+                });
             }
         }
         if (side is not null)
@@ -120,6 +142,23 @@ public sealed class CashMovementStore(WscdDbContext db) : ICashMovementStore
             { IsSaleReturn = true })
             .ToListAsync();
         movements.AddRange(refunds);
+        var directEntries = db.CashEntries.AsNoTracking().Where(entry =>
+            (cashAccountId == null || entry.CashAccountId == cashAccountId) &&
+            (fromUtc == null || entry.OccurredAtUtc >= fromUtc) &&
+            (toUtcExclusive == null || entry.OccurredAtUtc < toUtcExclusive));
+        if (party is not null)
+        {
+            var search = party.ToLowerInvariant();
+            directEntries = directEntries.Where(entry => entry.Description.ToLower().Contains(search) ||
+                (entry.Document != null && entry.Document.ToLower().Contains(search)) ||
+                (entry.Purchase != null && entry.Purchase.Supplier.Name.ToLower().Contains(search)));
+        }
+
+        movements.AddRange(await directEntries.Select(entry => new CashMovement(null, entry.OccurredAtUtc,
+            entry.CashAccount.Name, entry.Purchase == null ? "—" : entry.Purchase.Supplier.Name, entry.Method, entry.Amount)
+        {
+            Description = entry.Description, Document = entry.Document, DirectExpense = entry.IsExpense, PurchaseId = entry.PurchaseId
+        }).ToListAsync());
         return movements;
     }
 }

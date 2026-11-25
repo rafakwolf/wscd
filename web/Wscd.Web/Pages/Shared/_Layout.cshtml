@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
-    <header class="border-b border-slate-200 bg-white">
+    <header class="border-b border-slate-200 bg-white print:hidden">
         <nav class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
             <a class="text-xl font-semibold" asp-area="" asp-page="/Index">WSCD</a>
             <div class="flex flex-wrap items-center gap-2">
@@ -34,7 +34,7 @@
     <main class="mx-auto max-w-7xl px-4 py-8">
         @RenderBody()
     </main>
-    <footer class="mt-12 border-t border-slate-200 bg-white">
+    <footer class="mt-12 border-t border-slate-200 bg-white print:hidden">
         <div class="mx-auto max-w-7xl px-4 py-4 text-sm text-slate-500">
             &copy; 2026 - WSCD
         </div>

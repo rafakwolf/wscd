@@ -25,7 +25,7 @@ public sealed class ReturnModel(SaleService sales, ICatalogService<CashAccount> 
             return NotFound();
         }
         Input.Revision = Current.Revision;
-        Input.ReceivableRevision = Current.Receivable?.Revision;
+        Input.ReceivableRevision = Current.ReceivableRevision;
         return Page();
     }
 

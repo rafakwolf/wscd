@@ -11,6 +11,13 @@ public sealed class IndexModel(IPromotionService promotions) : PageModel
 
     public IReadOnlyList<PromotionSummary> Items { get; private set; } = [];
     public string? StatusMessage { get; private set; }
+    public bool ReportMode { get; private set; }
+
+    public Task<IActionResult> OnGetPrintAsync()
+    {
+        ReportMode = true;
+        return OnGetAsync(null);
+    }
 
     public async Task<IActionResult> OnGetAsync(int? id, bool create = false)
     {

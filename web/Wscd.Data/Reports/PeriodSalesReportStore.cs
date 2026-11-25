@@ -24,7 +24,7 @@ public sealed class PeriodSalesReportStore(WscdDbContext db) : IPeriodSalesRepor
             .Select(sale => new PeriodSaleRow(sale.Id, sale.Date, sale.Customer.Name, sale.Seller.Name,
                 sale.Items.Sum(item => item.Quantity * item.UnitPrice - item.Total),
                 sale.Items.Sum(item => item.Total),
-                sale.Returns.Sum(saleReturn => saleReturn.ReceivableReduction + saleReturn.RefundAmount)))
+                sale.Returns.SelectMany(saleReturn => saleReturn.Items).Sum(line => line.Amount)))
             .ToListAsync();
     }
 }

@@ -13,9 +13,9 @@ internal static class FinancePersistence
             FOR SHARE
             """).AsNoTracking().SingleOrDefaultAsync() is { IsInactive: false };
 
-    internal static async Task<bool> CreateTitleAsync(this WscdDbContext db, object title)
+    internal static async Task<bool> CreateTitlesAsync(this WscdDbContext db, IEnumerable<object> titles)
     {
-        db.Add(title);
+        db.AddRange(titles);
         try
         {
             await db.SaveChangesAsync();
@@ -63,12 +63,13 @@ internal static class FinancePersistence
         };
 
     internal static async Task<TitleSettlement> ReverseSettlementAsync(this WscdDbContext db,
-        Func<Task<int>> restoreBalance, Func<Task<int>> markReversed)
+        Func<Task<int>> restoreBalance, Func<Task<int>> markReversed, Func<Task<int>>? claimSale = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
-            if (await restoreBalance() != 1 || await markReversed() != 1)
+            if ((claimSale is not null && await claimSale() != 1) ||
+                await restoreBalance() != 1 || await markReversed() != 1)
             {
                 return TitleSettlement.Conflict;
             }

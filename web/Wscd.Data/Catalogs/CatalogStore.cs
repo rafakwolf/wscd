@@ -37,6 +37,10 @@ public sealed class CatalogStore<TEntity>(WscdDbContext db) : ICatalogStore<TEnt
                 return false;
             }
 
+            if (entity is Product product && existing is Product previous)
+            {
+                product.StockWithdrawalRevision = product.Stock < previous.Stock ? Guid.NewGuid() : previous.StockWithdrawalRevision;
+            }
             db.Entry(existing).CurrentValues.SetValues(entity);
         }
 

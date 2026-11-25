@@ -22,6 +22,6 @@ public abstract class PayableFiltersModel : PageModel
         ["Status"] = Status?.ToString()
     };
 
-    public string StatusLabel(DateOnly dueDate, decimal balance) =>
-        balance == 0 ? "Quitada" : dueDate < Today ? "Vencida" : "Em aberto";
+    public string StatusLabel(DateOnly dueDate, decimal balance, bool cancelled = false) =>
+        cancelled ? "Cancelada" : balance == 0 ? "Quitada" : dueDate < Today ? "Vencida" : "Em aberto";
 }

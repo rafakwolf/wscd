@@ -18,6 +18,7 @@ public sealed class WscdDbContext(
     : IdentityDbContext<ApplicationUser>(options)
 {
     public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<OperationProfile> OperationProfiles => Set<OperationProfile>();
     public DbSet<ProductGroup> ProductGroups => Set<ProductGroup>();
     public DbSet<Unit> Units => Set<Unit>();
     public DbSet<Product> Products => Set<Product>();
@@ -35,10 +36,16 @@ public sealed class WscdDbContext(
     public DbSet<Quotation> Quotations => Set<Quotation>();
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SalePayment> SalePayments => Set<SalePayment>();
+    public DbSet<CashEntry> CashEntries => Set<CashEntry>();
     public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
     public DbSet<AccountReceivable> AccountsReceivable => Set<AccountReceivable>();
 
     public Guid? CurrentOrganizationId => currentOrganization.OrganizationId;
+
+    private const string SettlementAdjustments = """
+        "Interest" >= 0 AND "Penalty" >= 0 AND "Discount" >= 0 AND "Interest" + "Penalty" <= "Amount"
+        AND "Amount" - "Interest" - "Penalty" + "Discount" > 0
+        """;
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -46,10 +53,16 @@ public sealed class WscdDbContext(
 
         builder.Entity<Organization>(entity =>
         {
-            entity.ToTable("Organizations");
+            entity.ToTable("Organizations", table =>
+                table.HasCheckConstraint("CK_Organizations_MinimumCustomerAge", "\"MinimumCustomerAge\" BETWEEN 0 AND 120"));
             entity.HasKey(organization => organization.Id).HasName("PK_Organizations");
             entity.Property(organization => organization.Id).HasColumnName("ID");
             entity.Property(organization => organization.Name).HasMaxLength(160).IsRequired();
+            entity.Property(organization => organization.LegalName).HasMaxLength(160);
+            entity.Property(organization => organization.TaxNumber).HasMaxLength(20);
+            entity.Property(organization => organization.Address).HasMaxLength(240);
+            entity.Property(organization => organization.Phone).HasMaxLength(30);
+            entity.Property(organization => organization.Email).HasMaxLength(160);
             entity.Property(organization => organization.CreatedAtUtc).IsRequired();
             entity.Property(organization => organization.OwnerUserId).HasColumnName("IDOwnerUser");
             entity.HasIndex(organization => organization.OwnerUserId).IsUnique();
@@ -68,6 +81,20 @@ public sealed class WscdDbContext(
                 .HasForeignKey(user => user.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(user => user.OrganizationId);
+            entity.HasOne(user => user.OperationProfile).WithMany()
+                .HasForeignKey(user => new { user.OrganizationId, user.OperationProfileId })
+                .HasPrincipalKey(profile => new { profile.OrganizationId, profile.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<OperationProfile>(entity =>
+        {
+            entity.Property(profile => profile.Id).HasColumnName("ID").ValueGeneratedNever();
+            entity.Property(profile => profile.OrganizationId).HasColumnName("IDOrganization");
+            entity.Property(profile => profile.Name).HasMaxLength(80);
+            entity.HasIndex(profile => new { profile.OrganizationId, profile.Name }).IsUnique();
+            entity.HasOne<Organization>().WithMany().HasForeignKey(profile => profile.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         ConfigureCatalog<ProductGroup>(builder, "ProductGroups", 80);
@@ -81,6 +108,8 @@ public sealed class WscdDbContext(
 
         builder.Entity<Product>(entity =>
         {
+            entity.Property(product => product.Stock).IsConcurrencyToken();
+            entity.Property(product => product.StockWithdrawalRevision).IsConcurrencyToken();
             entity.Property(product => product.Barcode).HasMaxLength(13);
             entity.Property(product => product.Reference).HasMaxLength(30);
             entity.Property(product => product.Abbreviation).HasMaxLength(80);
@@ -166,6 +195,32 @@ public sealed class WscdDbContext(
         builder.Entity<Seller>(entity => entity.Property(seller => seller.IsActive).HasDefaultValue(true));
         builder.Entity<CashAccount>(entity => entity.Property(account => account.IsInactive).HasDefaultValue(false));
 
+        builder.Entity<CashEntry>(entity =>
+        {
+            entity.ToTable("CashEntries", table =>
+            {
+                table.HasCheckConstraint("CK_CashEntries_Amount", "\"Amount\" > 0");
+                table.HasCheckConstraint("CK_CashEntries_Method", "\"Method\" IN (1, 2, 3, 4)");
+            });
+            entity.Property(entry => entry.Id).HasColumnName("ID").ValueGeneratedNever();
+            entity.Property(entry => entry.OrganizationId).HasColumnName("IDOrganization");
+            entity.Property(entry => entry.CashAccountId).HasColumnName("IDCashAccount");
+            entity.Property(entry => entry.PurchaseId).HasColumnName("IDPurchase");
+            entity.Property(entry => entry.Amount).HasPrecision(12, 2);
+            entity.Property(entry => entry.Description).HasMaxLength(160);
+            entity.Property(entry => entry.Document).HasMaxLength(80);
+            entity.HasIndex(entry => new { entry.OrganizationId, entry.OccurredAtUtc });
+            entity.HasIndex(entry => new { entry.OrganizationId, entry.PurchaseId }).IsUnique();
+            entity.HasOne(entry => entry.CashAccount).WithMany()
+                .HasForeignKey(entry => new { entry.OrganizationId, entry.CashAccountId })
+                .HasPrincipalKey(account => new { account.OrganizationId, account.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(entry => entry.Purchase).WithMany()
+                .HasForeignKey(entry => new { entry.OrganizationId, entry.PurchaseId })
+                .HasPrincipalKey(purchase => new { purchase.OrganizationId, purchase.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<Purchase>(entity =>
         {
             entity.ToTable("Purchases");
@@ -178,6 +233,7 @@ public sealed class WscdDbContext(
             entity.Property(purchase => purchase.Notes).HasColumnType("text");
             entity.Property(purchase => purchase.Total).HasPrecision(12, 2);
             entity.Property(purchase => purchase.IsCompleted).HasDefaultValue(false);
+            entity.Property(purchase => purchase.ReversalReason).HasMaxLength(240);
             entity.HasAlternateKey(purchase => new { purchase.OrganizationId, purchase.Id });
             entity.HasIndex(purchase => new { purchase.OrganizationId, purchase.PurchaseDate });
             entity.HasIndex(purchase => new { purchase.OrganizationId, purchase.IsCompleted });
@@ -203,6 +259,8 @@ public sealed class WscdDbContext(
             entity.Property(item => item.ProductId).HasColumnName("IDProduct");
             entity.Property(item => item.Quantity).IsRequired();
             entity.Property(item => item.UnitCost).HasPrecision(12, 2);
+            entity.Property(item => item.MarginAtReceipt).HasPrecision(8, 2);
+            entity.Property(item => item.SalePriceAtReceipt).HasPrecision(12, 2);
             entity.HasAlternateKey(item => new { item.OrganizationId, item.Id });
             entity.HasIndex(item => new { item.OrganizationId, item.PurchaseId, item.ProductId }).IsUnique();
             entity.HasIndex(item => new { item.OrganizationId, item.ProductId });
@@ -225,7 +283,10 @@ public sealed class WscdDbContext(
         builder.Entity<AccountPayable>(entity =>
         {
             entity.ToTable("AccountsPayable", table =>
-                table.HasCheckConstraint("CK_AccountsPayable_Balance", "\"Balance\" BETWEEN 0 AND \"Amount\""));
+            {
+                table.HasCheckConstraint("CK_AccountsPayable_Balance", "\"Balance\" BETWEEN 0 AND \"Amount\"");
+                table.HasCheckConstraint("CK_AccountsPayable_Cancelled", "\"CancelledDate\" IS NULL OR \"Balance\" = 0");
+            });
             entity.HasKey(payable => payable.Id).HasName("PK_AccountsPayable");
             entity.Property(payable => payable.Id).HasColumnName("ID").ValueGeneratedOnAdd();
             entity.Property(payable => payable.OrganizationId).HasColumnName("IDOrganization").IsRequired();
@@ -238,7 +299,7 @@ public sealed class WscdDbContext(
             entity.Property(payable => payable.Description).HasMaxLength(160);
             entity.Property(payable => payable.Document).HasMaxLength(80);
             entity.HasAlternateKey(payable => new { payable.OrganizationId, payable.Id });
-            entity.HasIndex(payable => new { payable.OrganizationId, payable.PurchaseId }).IsUnique();
+            entity.HasIndex(payable => new { payable.OrganizationId, payable.PurchaseId });
             entity.HasIndex(payable => new { payable.OrganizationId, payable.DueDate });
             entity.HasOne<Organization>()
                 .WithMany()
@@ -262,6 +323,7 @@ public sealed class WscdDbContext(
             {
                 table.HasCheckConstraint("CK_PayablePayments_Amount", "\"Amount\" > 0");
                 table.HasCheckConstraint("CK_PayablePayments_Method", "\"Method\" IN (1, 2, 3, 4)");
+                table.HasCheckConstraint("CK_PayablePayments_Adjustments", SettlementAdjustments);
                 table.HasCheckConstraint("CK_PayablePayments_Reversal", ReversalCheck);
             });
             entity.Property(payment => payment.Id).HasColumnName("ID");
@@ -269,6 +331,9 @@ public sealed class WscdDbContext(
             entity.Property(payment => payment.AccountPayableId).HasColumnName("IDAccountPayable");
             entity.Property(payment => payment.CashAccountId).HasColumnName("IDCashAccount");
             entity.Property(payment => payment.Amount).HasPrecision(12, 2);
+            entity.Property(payment => payment.Interest).HasPrecision(12, 2);
+            entity.Property(payment => payment.Penalty).HasPrecision(12, 2);
+            entity.Property(payment => payment.Discount).HasPrecision(12, 2);
             entity.Property(payment => payment.ReversalReason).HasMaxLength(240);
             entity.Property(payment => payment.ReversedByUserId).HasMaxLength(450);
             entity.HasOne(payment => payment.Payable).WithMany(account => account.Payments)
@@ -345,12 +410,14 @@ public sealed class WscdDbContext(
 
         builder.Entity<Quotation>(entity =>
         {
-            entity.ToTable("Quotations");
+            entity.ToTable("Quotations", table =>
+                table.HasCheckConstraint("CK_Quotations_DocumentDiscount", "\"DocumentDiscountPercent\" BETWEEN 0 AND 100"));
             entity.Property(quotation => quotation.Id).HasColumnName("ID");
             entity.Property(quotation => quotation.OrganizationId).HasColumnName("IDOrganization");
             entity.Property(quotation => quotation.CustomerId).HasColumnName("IDCustomer");
             entity.Property(quotation => quotation.SellerId).HasColumnName("IDSeller");
             entity.Property(quotation => quotation.Revision).IsConcurrencyToken();
+            entity.Property(quotation => quotation.DocumentDiscountPercent).HasPrecision(5, 2);
             entity.HasIndex(quotation => new { quotation.OrganizationId, quotation.Date });
             entity.HasOne<Organization>().WithMany().HasForeignKey(quotation => quotation.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -392,20 +459,36 @@ public sealed class WscdDbContext(
 
         builder.Entity<Sale>(entity =>
         {
-            entity.ToTable("Sales", table => table.HasCheckConstraint("CK_Sales_Cancellation",
-                """
-                ("CancelledAtUtc" IS NULL AND "CancellationReason" IS NULL AND "CancelledByUserId" IS NULL)
-                OR ("CancelledAtUtc" IS NOT NULL AND "CompletedAtUtc" IS NOT NULL
-                    AND "CancellationReason" IS NOT NULL AND "CancelledByUserId" IS NOT NULL)
-                """));
+            entity.ToTable("Sales", table =>
+            {
+                table.HasCheckConstraint("CK_Sales_Cancellation",
+                    """
+                    ("CancelledAtUtc" IS NULL AND "CancellationReason" IS NULL AND "CancelledByUserId" IS NULL)
+                    OR ("CancelledAtUtc" IS NOT NULL AND "CompletedAtUtc" IS NOT NULL
+                        AND "CancellationReason" IS NOT NULL AND "CancelledByUserId" IS NOT NULL)
+                    """);
+                table.HasCheckConstraint("CK_Sales_DocumentDiscount", "\"DocumentDiscountPercent\" BETWEEN 0 AND 100");
+                table.HasCheckConstraint("CK_Sales_CancellationRefund",
+                    """
+                    ("IDCancellationCashAccount" IS NULL AND "CancellationMethod" IS NULL)
+                    OR ("CancelledAtUtc" IS NOT NULL AND "IDCancellationCashAccount" IS NOT NULL
+                        AND "CancellationMethod" IS NOT NULL AND "CancellationMethod" IN (1, 2, 3, 4))
+                    """);
+            });
             entity.Property(sale => sale.Id).HasColumnName("ID");
             entity.Property(sale => sale.OrganizationId).HasColumnName("IDOrganization");
             entity.Property(sale => sale.CustomerId).HasColumnName("IDCustomer");
             entity.Property(sale => sale.SellerId).HasColumnName("IDSeller");
             entity.Property(sale => sale.QuotationId).HasColumnName("IDQuotation");
             entity.Property(sale => sale.Revision).IsConcurrencyToken();
+            entity.Property(sale => sale.DocumentDiscountPercent).HasPrecision(5, 2);
             entity.Property(sale => sale.CancellationReason).HasMaxLength(240);
             entity.Property(sale => sale.CancelledByUserId).HasMaxLength(450);
+            entity.Property(sale => sale.CancellationCashAccountId).HasColumnName("IDCancellationCashAccount");
+            entity.HasOne(sale => sale.CancellationCashAccount).WithMany()
+                .HasForeignKey(sale => new { sale.OrganizationId, sale.CancellationCashAccountId })
+                .HasPrincipalKey(account => new { account.OrganizationId, account.Id })
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(sale => new { sale.OrganizationId, sale.Date });
             entity.HasOne<Organization>().WithMany().HasForeignKey(sale => sale.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -464,9 +547,9 @@ public sealed class WscdDbContext(
             entity.Property(account => account.Amount).HasPrecision(14, 2);
             entity.Property(account => account.Balance).HasPrecision(14, 2);
             entity.HasIndex(account => new { account.OrganizationId, account.DueDate });
-            entity.HasOne(account => account.Sale).WithOne(sale => sale.Receivable)
-                .HasForeignKey<AccountReceivable>(account => new { account.OrganizationId, account.SaleId })
-                .HasPrincipalKey<Sale>(sale => new { sale.OrganizationId, sale.Id })
+            entity.HasOne(account => account.Sale).WithMany(sale => sale.Receivables)
+                .HasForeignKey(account => new { account.OrganizationId, account.SaleId })
+                .HasPrincipalKey(sale => new { sale.OrganizationId, sale.Id })
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(account => account.Customer).WithMany()
                 .HasForeignKey(account => new { account.OrganizationId, account.CustomerId })
@@ -521,6 +604,7 @@ public sealed class WscdDbContext(
             {
                 table.HasCheckConstraint("CK_SalePayments_Amount", "\"Amount\" > 0");
                 table.HasCheckConstraint("CK_SalePayments_Method", "\"Method\" IN (1, 2, 3, 4)");
+                table.HasCheckConstraint("CK_SalePayments_Adjustments", SettlementAdjustments);
                 table.HasCheckConstraint("CK_SalePayments_Origin", "(\"IDSale\" IS NULL) <> (\"IDAccountReceivable\" IS NULL)");
                 table.HasCheckConstraint("CK_SalePayments_Reversal", $"({ReversalCheck}) AND (\"ReversedAtUtc\" IS NULL OR \"IDAccountReceivable\" IS NOT NULL)");
             });
@@ -530,6 +614,9 @@ public sealed class WscdDbContext(
             entity.Property(payment => payment.CashAccountId).HasColumnName("IDCashAccount");
             entity.Property(payment => payment.AccountReceivableId).HasColumnName("IDAccountReceivable");
             entity.Property(payment => payment.Amount).HasPrecision(14, 2);
+            entity.Property(payment => payment.Interest).HasPrecision(14, 2);
+            entity.Property(payment => payment.Penalty).HasPrecision(14, 2);
+            entity.Property(payment => payment.Discount).HasPrecision(14, 2);
             entity.Property(payment => payment.ReversalReason).HasMaxLength(240);
             entity.Property(payment => payment.ReversedByUserId).HasMaxLength(450);
             entity.HasOne(payment => payment.Sale).WithMany(sale => sale.Payments)

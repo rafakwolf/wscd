@@ -103,7 +103,7 @@ public sealed class ReceivableServiceTests
         public SettlementReversal? Reversal { get; private set; }
 
         public Task<AccountReceivable?> FindAsync(int id) => Task.FromResult<AccountReceivable?>(id == account.Id ? account : null);
-        public Task<bool> CreateAsync(AccountReceivable account) => throw new NotSupportedException();
+        public Task<bool> CreateAsync(IReadOnlyList<AccountReceivable> accounts) => throw new NotSupportedException();
         public Task<bool> UpdateManualAsync(AccountReceivable account, Guid expectedRevision) => throw new NotSupportedException();
         public Task<bool> DeleteManualAsync(int id, Guid expectedRevision) => throw new NotSupportedException();
 
